@@ -121,14 +121,14 @@ Return JSON only: {"overall_summary":"...","findings":[{"category":"damage|wear|
       "Limitations: " + analysis.limitations.join(" ")
     ].join("\\n");
 
-    const { error: eventError } = await admin.from("change_events").insert({
+    const { error: eventError } = await admin.from("change_events").upsert({
       asset_id: job.asset_id, owner_id: job.owner_id,
       earlier_observation_id: job.earlier_observation_id,
       later_observation_id: job.later_observation_id,
       change_summary: report,
       confidence: analysis.findings.length ? Math.min(...analysis.findings.map((f: any) => Math.max(0, Math.min(1, Number(f.confidence) || 0)))) : null,
       analysis_model: MODEL, status: "ai_visual_analysis", ai_job_id: job.id
-    });
+    }, { onConflict: "ai_job_id" });
     if (eventError) throw new Error(eventError.message);
 
     const { error: doneError } = await admin.from("ai_analysis_jobs").update({
