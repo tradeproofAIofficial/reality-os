@@ -54,7 +54,7 @@ async function processOne(request: NextRequest) {
   try { admin = serviceClient(); }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Worker configuration error." }, { status: 503 }); }
 
-  const { data: claimed, error: claimError } = await admin.rpc("claim_next_ai_analysis_job");
+  const { data: claimed, error: claimError } = await admin.rpc("claim_next_ai_analysis_job", { p_owner_id: auth.ownerId });
   if (claimError) return NextResponse.json({ error: claimError.message }, { status: 500 });
   const job = Array.isArray(claimed) ? claimed[0] : claimed;
   if (!job) return NextResponse.json({ processed: false, message: "No queued AI jobs are ready." });
@@ -127,7 +127,7 @@ Return JSON only: {"overall_summary":"...","findings":[{"category":"damage|wear|
       later_observation_id: job.later_observation_id,
       change_summary: report,
       confidence: analysis.findings.length ? Math.min(...analysis.findings.map((f: any) => Math.max(0, Math.min(1, Number(f.confidence) || 0)))) : null,
-      analysis_model: MODEL, status: "ai_visual_analysis"
+      analysis_model: MODEL, status: "ai_visual_analysis", ai_job_id: job.id
     });
     if (eventError) throw new Error(eventError.message);
 
