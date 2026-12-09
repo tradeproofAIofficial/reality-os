@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
       global: { headers: { Authorization: `Bearer ${accessToken}` } },
       auth: { persistSession: false, autoRefreshToken: false }
     });
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
     if (authError || !user) return NextResponse.json({ error: "Your sign-in session expired. Sign in again." }, { status: 401 });
 
     const body = await request.json();
