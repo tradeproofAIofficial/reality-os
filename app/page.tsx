@@ -303,6 +303,11 @@ export default function Home() {
     if (media.length === 0) return setStatus("Choose at least one photo or video.");
     if (media.some((f) => f.size > 100 * 1024 * 1024)) return setStatus("Each file must be under 100 MB.");
     setBusy(true); setStatus("Creating observation...");
+    // Capture the immediately previous observation before inserting the new one.
+    const { data: previousRows } = await supabase.from("observations")
+      .select("id").eq("asset_id", selectedAsset)
+      .order("server_received_at", { ascending: false }).limit(1);
+    const previousObservationId = previousRows?.[0]?.id as string | undefined;
     const { data: observation, error: obsError } = await supabase.from("observations").insert({
       asset_id: selectedAsset,
       owner_id: userId,
@@ -347,6 +352,56 @@ export default function Home() {
     if (picker) picker.value = "";
     setStatus(`Observation saved with ${media.length} evidence file(s). Server receipt time is recorded.`);
     setHistoryRefresh((value) => value + 1);
+
+    // Automatically compare the new photo with the immediately previous observation.
+    const newObservationHasPhoto = media.some((file) => file.type.startsWith("image/"));
+    if (previousObservationId && newObservationHasPhoto) {
+      const { data: previousPhotos } = await supabase.from("evidence_files")
+        .select("id").eq("observation_id", previousObservationId).like("mime_type", "image/%").limit(1);
+      if (previousPhotos?.length) {
+        setStatus("Observation saved. AI is automatically reviewing it against the previous observation...");
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData.session?.access_token;
+          if (!accessToken) throw new Error("Sign-in session expired.");
+          const response = await fetch("/api/compare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({
+              assetId: selectedAsset,
+              earlierObservationId: previousObservationId,
+              laterObservationId: observation.id
+            })
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || "Automatic AI review failed.");
+          const analysis = payload.analysis as AIAnalysis;
+          const model = payload.model || "Gemini vision model";
+          const report = [
+            "Automatic AI visual comparison report",
+            `Model: ${model}`,
+            analysis.overall_summary,
+            ...analysis.findings.map((finding, index) => `${index + 1}. [${finding.category}; ${finding.direction}; confidence ${Math.round(Math.max(0, Math.min(1, finding.confidence || 0)) * 100)}%] ${finding.description} Earlier: ${finding.earlier_evidence} Later: ${finding.later_evidence}`),
+            "Limitations: " + analysis.limitations.join(" ")
+          ].join("\\n");
+          const { error: reportError } = await supabase.from("change_events").insert({
+            asset_id: selectedAsset,
+            owner_id: userId,
+            earlier_observation_id: previousObservationId,
+            later_observation_id: observation.id,
+            change_summary: report,
+            confidence: analysis.findings.length ? Math.min(...analysis.findings.map((finding) => Math.max(0, Math.min(1, finding.confidence || 0)))) : null,
+            analysis_model: model,
+            status: "ai_visual_analysis"
+          });
+          if (reportError) throw new Error(reportError.message);
+          setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
+          setHistoryRefresh((value) => value + 1);
+        } catch (error) {
+          setStatus(`Observation saved, but automatic AI review could not finish: ${error instanceof Error ? error.message : "Please try the manual AI review."}`);
+        }
+      }
+    }
     setBusy(false);
   }
 
