@@ -373,7 +373,30 @@ export default function Home() {
         if (queueError) {
           setStatus(`Observation saved, but its AI review could not be queued: ${queueError.message}`);
         } else {
-          setStatus("Observation saved. AI visual review is safely queued for processing.");
+          setStatus("Observation saved. Starting its queued AI review...");
+          try {
+            const { data: sessionData } = await supabase.auth.getSession();
+            const accessToken = sessionData.session?.access_token;
+            if (accessToken) {
+              const workerResponse = await fetch("/api/ai-worker", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${accessToken}` }
+              });
+              const workerResult = await workerResponse.json();
+              if (workerResponse.ok && workerResult.status === "completed") {
+                setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
+                setHistoryRefresh((value) => value + 1);
+              } else if (!workerResponse.ok) {
+                setStatus("Observation saved. AI review remains queued and will be retried automatically.");
+              } else {
+                setStatus("Observation saved. AI review remains queued for the next worker run.");
+              }
+            } else {
+              setStatus("Observation saved. AI review remains queued for the next worker run.");
+            }
+          } catch {
+            setStatus("Observation saved. AI review remains queued and will be retried automatically.");
+          }
         }
       }
     }
