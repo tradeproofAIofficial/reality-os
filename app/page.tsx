@@ -4,6 +4,8 @@ import { ChangeEvent, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
+type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
+type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
 
 async function sha256(file: File) {
   const bytes = await file.arrayBuffer();
@@ -22,6 +24,9 @@ export default function Home() {
   const [media, setMedia] = useState<File[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [observations, setObservations] = useState<Observation[]>([]);
+  const [evidence, setEvidence] = useState<Evidence[]>([]);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
 
   useEffect(() => {
     if (!supabase) return;
@@ -44,6 +49,34 @@ export default function Home() {
         }
       });
   }, [userId, selectedAsset]);
+
+  useEffect(() => {
+    if (!supabase || !userId || !selectedAsset) { setObservations([]); setEvidence([]); return; }
+    let cancelled = false;
+    async function loadHistory() {
+      const { data: rows, error } = await supabase!.from("observations")
+        .select("id,notes,server_received_at,created_at")
+        .eq("asset_id", selectedAsset)
+        .order("server_received_at", { ascending: false });
+      if (cancelled) return;
+      if (error) { setStatus(error.message); return; }
+      const items = (rows ?? []) as Observation[];
+      setObservations(items);
+      if (!items.length) { setEvidence([]); return; }
+      const { data: files, error: filesError } = await supabase!.from("evidence_files")
+        .select("id,observation_id,storage_path,original_filename,mime_type")
+        .in("observation_id", items.map((item) => item.id));
+      if (cancelled) return;
+      if (filesError) { setStatus(filesError.message); return; }
+      const withUrls = await Promise.all((files ?? []).map(async (file) => {
+        const { data } = await supabase!.storage.from("reality-evidence").createSignedUrl(file.storage_path, 3600);
+        return { ...file, signedUrl: data?.signedUrl } as Evidence;
+      }));
+      if (!cancelled) setEvidence(withUrls);
+    }
+    loadHistory();
+    return () => { cancelled = true; };
+  }, [userId, selectedAsset, historyRefresh]);
 
   async function signIn() {
     if (!supabase) return setStatus("Add your Supabase URL and anon key to .env.local first.");
@@ -134,6 +167,7 @@ export default function Home() {
     const picker = document.getElementById("evidence-picker") as HTMLInputElement | null;
     if (picker) picker.value = "";
     setStatus(`Observation saved with ${media.length} evidence file(s). Server receipt time is recorded.`);
+    setHistoryRefresh((value) => value + 1);
     setBusy(false);
   }
 
@@ -186,6 +220,25 @@ export default function Home() {
               <small>{media.length} file(s) selected. Maximum 100 MB per file.</small>
             </div>
             <p><button onClick={recordObservation} disabled={busy || !selectedAsset}>Save observation and evidence</button></p>
+          </section>
+          <section className="panel">
+            <h2>Passport history</h2>
+            {observations.length === 0 ? <p>No observations are visible for this passport yet.</p> : observations.map((item) => (
+              <article key={item.id} style={{ borderTop: "1px solid #334155", paddingTop: 14, marginTop: 14 }}>
+                <strong>{new Date(item.server_received_at || item.created_at).toLocaleString()}</strong>
+                <p>{item.notes || "No details entered."}</p>
+                <div className="grid">
+                  {evidence.filter((file) => file.observation_id === item.id).map((file) => (
+                    <div key={file.id}>
+                      {file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", maxWidth: 220, borderRadius: 10 }} /></a> : null}
+                      {file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", maxWidth: 300, borderRadius: 10 }} /> : null}
+                      <small>{file.original_filename}</small>
+                    </div>
+                  ))}
+                </div>
+                {evidence.filter((file) => file.observation_id === item.id).length === 0 ? <small>No media attached to this observation.</small> : null}
+              </article>
+            ))}
           </section>
         </>
       )}
