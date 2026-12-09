@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "REALITY OS",
+    "slug": "reality-os",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": { "supportsTablet": true },
+    "android": { "permissions": ["CAMERA", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO"] },
+    "plugins": [
+      ["expo-image-picker", {
+        "photosPermission": "REALITY OS needs access to select photos and videos for your Reality Passport.",
+        "cameraPermission": "REALITY OS needs camera access to document an observation."
+      }]
+    ]
+  }
+}

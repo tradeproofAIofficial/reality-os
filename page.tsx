@@ -1,0 +1,196 @@
+"use client";
+
+import { ChangeEvent, useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
+
+type Asset = { id: string; name: string; asset_type: string; created_at: string };
+
+async function sha256(file: File) {
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export default function Home() {
+  const [email, setEmail] = useState("");
+  const [userId, setUserId] = useState<string | null>(null);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [assetName, setAssetName] = useState("");
+  const [assetType, setAssetType] = useState("object");
+  const [selectedAsset, setSelectedAsset] = useState("");
+  const [notes, setNotes] = useState("");
+  const [media, setMedia] = useState<File[]>([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user.id ?? null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    supabase.from("assets").select("id,name,asset_type,created_at").order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (error) setStatus(error.message);
+        else {
+          const rows = (data ?? []) as Asset[];
+          setAssets(rows);
+          if (!selectedAsset && rows[0]) setSelectedAsset(rows[0].id);
+        }
+      });
+  }, [userId, selectedAsset]);
+
+  async function signIn() {
+    if (!supabase) return setStatus("Add your Supabase URL and anon key to .env.local first.");
+    if (!email.trim()) return setStatus("Enter your email address.");
+    setBusy(true); setStatus("Sending your secure sign-in link...");
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: { emailRedirectTo: window.location.origin }
+    });
+    setStatus(error ? error.message : "Check your email and open the sign-in link on this device.");
+    setBusy(false);
+  }
+
+  async function signOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setAssets([]); setSelectedAsset(""); setStatus("Signed out.");
+  }
+
+  async function createAsset() {
+    if (!supabase || !userId) return;
+    if (!assetName.trim()) return setStatus("Enter an asset name.");
+    setBusy(true); setStatus("Creating Reality Passport...");
+    const { data, error } = await supabase.from("assets").insert({
+      owner_id: userId, name: assetName.trim(), asset_type: assetType
+    }).select("id,name,asset_type,created_at").single();
+    if (error) setStatus(error.message);
+    else {
+      const row = data as Asset;
+      setAssets((old) => [row, ...old]);
+      setSelectedAsset(row.id);
+      setAssetName("");
+      setStatus("Reality Passport created.");
+    }
+    setBusy(false);
+  }
+
+  function onFiles(e: ChangeEvent<HTMLInputElement>) {
+    setMedia(Array.from(e.target.files ?? []));
+  }
+
+  async function recordObservation() {
+    if (!supabase || !userId) return;
+    if (!selectedAsset) return setStatus("Create or select an asset first.");
+    if (media.length === 0) return setStatus("Choose at least one photo or video.");
+    if (media.some((f) => f.size > 100 * 1024 * 1024)) return setStatus("Each file must be under 100 MB.");
+    setBusy(true); setStatus("Creating observation...");
+    const { data: observation, error: obsError } = await supabase.from("observations").insert({
+      asset_id: selectedAsset,
+      owner_id: userId,
+      notes: notes.trim() || null,
+      capture_method: media.some((f) => f.type.startsWith("video/")) ? "video" : "upload"
+    }).select("id").single();
+
+    if (obsError || !observation) {
+      setStatus(obsError?.message ?? "Could not create observation.");
+      setBusy(false); return;
+    }
+
+    for (const file of media) {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${userId}/${selectedAsset}/${observation.id}/${crypto.randomUUID()}-${safeName}`;
+      const hash = await sha256(file);
+      const { error: uploadError } = await supabase.storage.from("reality-evidence").upload(path, file, {
+        contentType: file.type || "application/octet-stream",
+        upsert: false
+      });
+      if (uploadError) {
+        setStatus(`Observation saved, but upload failed for ${file.name}: ${uploadError.message}`);
+        setBusy(false); return;
+      }
+      const { error: rowError } = await supabase.from("evidence_files").insert({
+        observation_id: observation.id,
+        asset_id: selectedAsset,
+        owner_id: userId,
+        storage_path: path,
+        original_filename: file.name,
+        mime_type: file.type || "application/octet-stream",
+        byte_size: file.size,
+        sha256_hex: hash
+      });
+      if (rowError) {
+        setStatus(`File uploaded, but evidence metadata failed: ${rowError.message}`);
+        setBusy(false); return;
+      }
+    }
+    setNotes(""); setMedia([]);
+    const picker = document.getElementById("evidence-picker") as HTMLInputElement | null;
+    if (picker) picker.value = "";
+    setStatus(`Observation saved with ${media.length} evidence file(s). Server receipt time is recorded.`);
+    setBusy(false);
+  }
+
+  return (
+    <main>
+      <header><div className="brand">REALITY OS</div><small>THE PHYSICAL WORLD, REMEMBERED</small></header>
+      <div className="kicker">Reality Passport · Prototype 0.1</div>
+      <h1>Give the physical world a memory.</h1>
+      <p>Record an object or place today. Return later to compare observations and understand what changed.</p>
+
+      {!userId ? (
+        <section className="panel">
+          <h2>Sign in to begin</h2>
+          <label htmlFor="email">Email address</label>
+          <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          <button onClick={signIn} disabled={busy}>Send secure sign-in link</button>
+        </section>
+      ) : (
+        <>
+          <section className="panel">
+            <div className="grid">
+              <div><h2>Your Reality Passports</h2><p>Create a record for a home, vehicle, object, machine, or location.</p></div>
+              <div style={{ textAlign: "right" }}><button onClick={signOut}>Sign out</button></div>
+            </div>
+            <label htmlFor="asset-name">Asset / place name</label>
+            <input id="asset-name" value={assetName} onChange={(e) => setAssetName(e.target.value)} placeholder="e.g. My Honda, Front porch, Workshop" />
+            <label htmlFor="asset-type">Type</label>
+            <select id="asset-type" value={assetType} onChange={(e) => setAssetType(e.target.value)}>
+              <option value="object">Object</option><option value="property">Property</option>
+              <option value="vehicle">Vehicle</option><option value="equipment">Equipment</option>
+              <option value="location">Location</option><option value="inventory">Inventory</option>
+              <option value="other">Other</option>
+            </select>
+            <button onClick={createAsset} disabled={busy}>Create Reality Passport</button>
+            {assets.length > 0 && <>
+              <p><label htmlFor="asset-select">Select a passport to document</label></p>
+              <select id="asset-select" value={selectedAsset} onChange={(e) => setSelectedAsset(e.target.value)}>
+                {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_type}</option>)}
+              </select>
+            </>}
+          </section>
+          <section className="panel">
+            <h2>Capture an observation</h2>
+            <p>Add photos, video, and notes. Each upload receives a SHA-256 file digest and a server receipt timestamp.</p>
+            <label htmlFor="observation-notes">What are we looking at?</label>
+            <textarea id="observation-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Describe the current condition, visible details, or context..." />
+            <div className="file">
+              <label htmlFor="evidence-picker">Photos and videos</label>
+              <input id="evidence-picker" type="file" accept="image/*,video/*" multiple onChange={onFiles} />
+              <small>{media.length} file(s) selected. Maximum 100 MB per file.</small>
+            </div>
+            <p><button onClick={recordObservation} disabled={busy || !selectedAsset}>Save observation and evidence</button></p>
+          </section>
+        </>
+      )}
+      {status && <div className="status" role="status">{status}</div>}
+      <footer>Prototype notice: records document submitted observations. They do not independently prove capture time, location, ownership, or cause of damage.</footer>
+    </main>
+  );
+}
