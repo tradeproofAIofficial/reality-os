@@ -7,7 +7,7 @@ type Asset = { id: string; name: string; asset_type: string; created_at: string 
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
 type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
-type AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
+type LocalComparison = { changedPercent: number; meanDifference: number; summary: string };
 
 async function sha256(file: File) {
   const bytes = await file.arrayBuffer();
@@ -33,9 +33,8 @@ export default function Home() {
   const [laterId, setLaterId] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
   const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);
-  const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);
-  const [aiModel, setAiModel] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
+  const [localComparison, setLocalComparison] = useState<LocalComparison | null>(null);
+  const [comparisonBusy, setComparisonBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -106,50 +105,92 @@ export default function Home() {
     setBusy(false);
   }
 
-  async function analyzeComparison() {
-    if (!supabase) { setStatus("The app connection is not ready. Refresh the page and sign in again."); return; }
-    if (!selectedAsset) { setStatus("Select a Reality Passport first."); return; }
-    if (!earlierId || !laterId) { setStatus("Choose both an earlier and a later observation."); return; }
-    if (earlierId === laterId) { setStatus("Choose two different observations."); return; }
-    if (!evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))) { setStatus("Add at least one photo to each selected observation."); return; }
-    setAiBusy(true); setAiAnalysis(null); setStatus("AI is reviewing the two photos...");
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    const token = sessionData.session?.access_token;
-    if (sessionError || !token) { setStatus("Your sign-in session expired. Sign in again."); setAiBusy(false); return; }
+  async function loadImagePixels(url: string) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Could not load one of the saved photos. Refresh the passport and try again.");
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
     try {
-      const response = await fetch("/api/compare", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ assetId: selectedAsset, earlierObservationId: earlierId, laterObservationId: laterId })
+      const image = new Image();
+      image.src = objectUrl;
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("A photo could not be opened for comparison."));
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "AI comparison failed.");
-      setAiAnalysis(result.analysis as AIAnalysis);
-      setAiModel(result.model || "AI vision model");
-      setStatus("AI photo review complete. Check each finding before saving it to the passport.");
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "AI comparison failed. Please try again.");
-    } finally { setAiBusy(false); }
+      const canvas = document.createElement("canvas");
+      const size = 128;
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("This browser does not support photo comparison.");
+      const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight);
+      const width = image.naturalWidth * scale;
+      const height = image.naturalHeight * scale;
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      return context.getImageData(0, 0, size, size).data;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 
-  async function saveAIReport() {
-    if (!supabase || !userId || !selectedAsset || !aiAnalysis) return;
+  async function runFreeComparison() {
+    if (!earlierId || !laterId || earlierId === laterId) {
+      setStatus("Choose two different observations to compare.");
+      return;
+    }
+    const earlier = evidence.find((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/") && file.signedUrl);
+    const later = evidence.find((file) => file.observation_id === laterId && file.mime_type.startsWith("image/") && file.signedUrl);
+    if (!earlier?.signedUrl || !later?.signedUrl) {
+      setStatus("Add at least one photo to each selected observation.");
+      return;
+    }
+    setComparisonBusy(true);
+    setLocalComparison(null);
+    setStatus("Comparing photo pixels in your browser. No paid AI service is used...");
+    try {
+      const [a, b] = await Promise.all([loadImagePixels(earlier.signedUrl), loadImagePixels(later.signedUrl)]);
+      let changed = 0;
+      let totalDifference = 0;
+      const pixels = a.length / 4;
+      for (let i = 0; i < a.length; i += 4) {
+        const difference = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+        totalDifference += difference;
+        if (difference > 35) changed++;
+      }
+      const changedPercent = (changed / pixels) * 100;
+      const meanDifference = totalDifference / pixels;
+      const summary = `${changedPercent.toFixed(1)}% of sampled image pixels differ; average color difference ${meanDifference.toFixed(1)} out of 255.`;
+      setLocalComparison({ changedPercent, meanDifference, summary });
+      setStatus("Free photo difference check complete. This is a pixel comparison, not an AI interpretation.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Photo comparison failed. Try again.");
+    } finally {
+      setComparisonBusy(false);
+    }
+  }
+
+  async function saveFreeComparison() {
+    if (!supabase || !userId || !selectedAsset || !localComparison) return;
+    setBusy(true);
+    setStatus("Saving free photo comparison...");
     const summary = [
-      "AI-assisted visual comparison:",
-      aiAnalysis.overall_summary,
-      ...aiAnalysis.findings.map((finding, index) => `${index + 1}. [${finding.category}; ${finding.direction}; confidence ${Math.round(finding.confidence * 100)}%] ${finding.description}`),
-      aiAnalysis.limitations.length ? "Limitations: " + aiAnalysis.limitations.join(" ") : ""
-    ].filter(Boolean).join("\\n");
-    const confidenceValues = aiAnalysis.findings.map((finding) => Number(finding.confidence)).filter((value) => Number.isFinite(value));
-    const confidence = confidenceValues.length ? confidenceValues.reduce((sum, value) => sum + value, 0) / confidenceValues.length : null;
-    setBusy(true); setStatus("Saving AI report...");
+      "Free browser-based pixel comparison (not AI):",
+      localComparison.summary,
+      "This result can be affected by camera angle, lighting, distance, cropping, and image alignment. It does not identify what changed or prove damage, cause, time, location, or ownership."
+    ].join("\\n");
     const { data, error } = await supabase.from("change_events").insert({
-      asset_id: selectedAsset, owner_id: userId, earlier_observation_id: earlierId,
-      later_observation_id: laterId, change_summary: summary, confidence,
-      analysis_model: aiModel, status: "ai_suggested"
+      asset_id: selectedAsset,
+      owner_id: userId,
+      earlier_observation_id: earlierId,
+      later_observation_id: laterId,
+      change_summary: summary,
+      status: "local_pixel_check"
     }).select("id,earlier_observation_id,later_observation_id,change_summary,status,created_at").single();
     if (error) setStatus(error.message);
-    else { setChangeEvents((current) => [data as ChangeEventRecord, ...current]); setStatus("AI report saved to this Reality Passport. Findings remain suggestions until verified."); }
+    else {
+      setChangeEvents((current) => [data as ChangeEventRecord, ...current]);
+      setStatus("Free comparison saved to this Reality Passport.");
+    }
     setBusy(false);
   }
 
@@ -308,25 +349,16 @@ export default function Home() {
                 {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
               </div>
               <div style={{ marginTop: 18, padding: 14, border: "1px solid #b38b35", borderRadius: 12, background: "rgba(15,23,42,.55)" }}>
-                <h3>AI visual review</h3>
-                <p>AI compares the earlier and later photos and reports visible differences. It cannot verify hidden damage, causes, ownership, or what happened between captures.</p>
-                <button type="button" onClick={analyzeComparison} disabled={aiBusy || busy || !earlierId || !laterId || earlierId === laterId || !evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))}>
-                  {aiBusy ? "Reviewing photos..." : "Analyze changes with AI"}
+                <h3>Free photo difference check</h3>
+                <p>Compare two saved photos directly in this browser. It measures pixel-level visual differences without a paid AI service. It does not understand objects or explain what caused a difference.</p>
+                <button type="button" onClick={runFreeComparison} disabled={comparisonBusy || busy || !earlierId || !laterId || earlierId === laterId}>
+                  {comparisonBusy ? "Comparing photos..." : "Compare photos for free"}
                 </button>
-                <p role="status" aria-live="polite" style={{ marginTop: 10, color: aiBusy ? "#d6b45d" : "#cbd5e1" }}>{aiBusy ? "Sending the photos for AI review. This may take a few seconds..." : status || "Select two observations with photos, then tap the button to start the AI review."}</p>
-                {aiAnalysis ? <div style={{ marginTop: 14 }}>
-                  <strong>AI summary</strong>
-                  <p>{aiAnalysis.overall_summary}</p>
-                  {aiAnalysis.findings.length === 0 ? <p>No reliable visible differences were identified.</p> : aiAnalysis.findings.map((finding, index) => <article key={index} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}>
-                    <strong>{finding.category.replaceAll("_", " ")} · {finding.direction.replaceAll("_", " ")}</strong>
-                    <p>{finding.description}</p>
-                    <small>Confidence: {Math.round(Math.max(0, Math.min(1, Number(finding.confidence) || 0)) * 100)}%</small>
-                    <p><small>Earlier: {finding.earlier_evidence}</small></p>
-                    <p><small>Later: {finding.later_evidence}</small></p>
-                  </article>)}
-                  {aiAnalysis.limitations?.length ? <div><strong>Limitations</strong><ul>{aiAnalysis.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
-                  <p><small>Model: {aiModel}. AI findings are suggestions, not proof. Review them before relying on them.</small></p>
-                  <button onClick={saveAIReport} disabled={busy}>Save AI report to passport</button>
+                {localComparison ? <div style={{ marginTop: 14 }}>
+                  <strong>Pixel comparison result</strong>
+                  <p>{localComparison.summary}</p>
+                  <p><small>Important: lighting, camera angle, distance, cropping, and alignment can change this result. Treat it as a rough visual indicator, not proof or an AI assessment.</small></p>
+                  <button type="button" onClick={saveFreeComparison} disabled={busy}>Save comparison to passport</button>
                 </div> : null}
               </div>
               <label htmlFor="change-summary">What changed?</label>
