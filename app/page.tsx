@@ -353,52 +353,27 @@ export default function Home() {
     setStatus(`Observation saved with ${media.length} evidence file(s). Server receipt time is recorded.`);
     setHistoryRefresh((value) => value + 1);
 
-    // Automatically compare the new photo with the immediately previous observation.
+    // Enqueue durable AI work after evidence metadata is saved.
     const newObservationHasPhoto = media.some((file) => file.type.startsWith("image/"));
     if (previousObservationId && newObservationHasPhoto) {
-      const { data: previousPhotos } = await supabase.from("evidence_files")
+      const { data: previousPhotos, error: previousPhotoError } = await supabase.from("evidence_files")
         .select("id").eq("observation_id", previousObservationId).like("mime_type", "image/%").limit(1);
-      if (previousPhotos?.length) {
-        setStatus("Observation saved. AI is automatically reviewing it against the previous observation...");
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          const accessToken = sessionData.session?.access_token;
-          if (!accessToken) throw new Error("Sign-in session expired.");
-          const response = await fetch("/api/compare", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-            body: JSON.stringify({
-              assetId: selectedAsset,
-              earlierObservationId: previousObservationId,
-              laterObservationId: observation.id
-            })
-          });
-          const payload = await response.json();
-          if (!response.ok) throw new Error(payload.error || "Automatic AI review failed.");
-          const analysis = payload.analysis as AIAnalysis;
-          const model = payload.model || "Gemini vision model";
-          const report = [
-            "Automatic AI visual comparison report",
-            `Model: ${model}`,
-            analysis.overall_summary,
-            ...analysis.findings.map((finding, index) => `${index + 1}. [${finding.category}; ${finding.direction}; confidence ${Math.round(Math.max(0, Math.min(1, finding.confidence || 0)) * 100)}%] ${finding.description} Earlier: ${finding.earlier_evidence} Later: ${finding.later_evidence}`),
-            "Limitations: " + analysis.limitations.join(" ")
-          ].join("\\n");
-          const { error: reportError } = await supabase.from("change_events").insert({
-            asset_id: selectedAsset,
-            owner_id: userId,
-            earlier_observation_id: previousObservationId,
-            later_observation_id: observation.id,
-            change_summary: report,
-            confidence: analysis.findings.length ? Math.min(...analysis.findings.map((finding) => Math.max(0, Math.min(1, finding.confidence || 0)))) : null,
-            analysis_model: model,
-            status: "ai_visual_analysis"
-          });
-          if (reportError) throw new Error(reportError.message);
-          setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
-          setHistoryRefresh((value) => value + 1);
-        } catch (error) {
-          setStatus(`Observation saved, but automatic AI review could not finish: ${error instanceof Error ? error.message : "Please try the manual AI review."}`);
+      if (previousPhotoError) {
+        setStatus(`Observation saved, but the previous photo could not be checked: ${previousPhotoError.message}`);
+      } else if (previousPhotos?.length) {
+        const { error: queueError } = await supabase.from("ai_analysis_jobs").upsert({
+          owner_id: userId,
+          asset_id: selectedAsset,
+          earlier_observation_id: previousObservationId,
+          later_observation_id: observation.id,
+          job_type: "visual_comparison",
+          status: "queued",
+          idempotency_key: `${observation.id}:visual_comparison`
+        }, { onConflict: "later_observation_id,job_type", ignoreDuplicates: true });
+        if (queueError) {
+          setStatus(`Observation saved, but its AI review could not be queued: ${queueError.message}`);
+        } else {
+          setStatus("Observation saved. AI visual review is safely queued for processing.");
         }
       }
     }
