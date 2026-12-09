@@ -6,7 +6,7 @@ import { supabase } from "../lib/supabase";
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
-type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
+type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };\ntype AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
 
 async function sha256(file: File) {
   const bytes = await file.arrayBuffer();
@@ -31,7 +31,7 @@ export default function Home() {
   const [earlierId, setEarlierId] = useState("");
   const [laterId, setLaterId] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
-  const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);
+  const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);\n  const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);\n  const [aiModel, setAiModel] = useState("");\n  const [aiBusy, setAiBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -99,6 +99,49 @@ export default function Home() {
     const { data, error } = await supabase.from("change_events").insert({ asset_id: selectedAsset, owner_id: userId, earlier_observation_id: earlierId, later_observation_id: laterId, change_summary: changeSummary.trim(), status: "user_confirmed" }).select("id,earlier_observation_id,later_observation_id,change_summary,status,created_at").single();
     if (error) setStatus(error.message);
     else { setChangeEvents((current) => [data as ChangeEventRecord, ...current]); setChangeSummary(""); setStatus("Comparison saved to this Reality Passport."); }
+    setBusy(false);
+  }
+
+  async function analyzeComparison() {
+    if (!supabase || !selectedAsset || !earlierId || !laterId || earlierId === laterId) return;
+    setAiBusy(true); setAiAnalysis(null); setStatus("AI is reviewing the two photos...");
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (sessionError || !token) { setStatus("Your sign-in session expired. Sign in again."); setAiBusy(false); return; }
+    try {
+      const response = await fetch("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ assetId: selectedAsset, earlierObservationId: earlierId, laterObservationId: laterId })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "AI comparison failed.");
+      setAiAnalysis(result.analysis as AIAnalysis);
+      setAiModel(result.model || "AI vision model");
+      setStatus("AI photo review complete. Check each finding before saving it to the passport.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "AI comparison failed. Please try again.");
+    } finally { setAiBusy(false); }
+  }
+
+  async function saveAIReport() {
+    if (!supabase || !userId || !selectedAsset || !aiAnalysis) return;
+    const summary = [
+      "AI-assisted visual comparison:",
+      aiAnalysis.overall_summary,
+      ...aiAnalysis.findings.map((finding, index) => `${index + 1}. [${finding.category}; ${finding.direction}; confidence ${Math.round(finding.confidence * 100)}%] ${finding.description}`),
+      aiAnalysis.limitations.length ? "Limitations: " + aiAnalysis.limitations.join(" ") : ""
+    ].filter(Boolean).join("\\n");
+    const confidenceValues = aiAnalysis.findings.map((finding) => Number(finding.confidence)).filter((value) => Number.isFinite(value));
+    const confidence = confidenceValues.length ? confidenceValues.reduce((sum, value) => sum + value, 0) / confidenceValues.length : null;
+    setBusy(true); setStatus("Saving AI report...");
+    const { data, error } = await supabase.from("change_events").insert({
+      asset_id: selectedAsset, owner_id: userId, earlier_observation_id: earlierId,
+      later_observation_id: laterId, change_summary: summary, confidence,
+      analysis_model: aiModel, status: "ai_suggested"
+    }).select("id,earlier_observation_id,later_observation_id,change_summary,status,created_at").single();
+    if (error) setStatus(error.message);
+    else { setChangeEvents((current) => [data as ChangeEventRecord, ...current]); setStatus("AI report saved to this Reality Passport. Findings remain suggestions until verified."); }
     setBusy(false);
   }
 
@@ -255,6 +298,27 @@ export default function Home() {
               <select id="later-observation" value={laterId} onChange={(e) => setLaterId(e.target.value)}>{observations.map((item) => <option key={item.id} value={item.id}>{new Date(item.server_received_at || item.created_at).toLocaleString()} · {item.notes || "No notes"}</option>)}</select>
               <div className="grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
                 {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
+              </div>
+              <div style={{ marginTop: 18, padding: 14, border: "1px solid #b38b35", borderRadius: 12, background: "rgba(15,23,42,.55)" }}>
+                <h3>AI visual review</h3>
+                <p>AI compares the earlier and later photos and reports visible differences. It cannot verify hidden damage, causes, ownership, or what happened between captures.</p>
+                <button onClick={analyzeComparison} disabled={aiBusy || busy || !earlierId || !laterId || earlierId === laterId || !evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))}>
+                  {aiBusy ? "Reviewing photos..." : "Analyze changes with AI"}
+                </button>
+                {aiAnalysis ? <div style={{ marginTop: 14 }}>
+                  <strong>AI summary</strong>
+                  <p>{aiAnalysis.overall_summary}</p>
+                  {aiAnalysis.findings.length === 0 ? <p>No reliable visible differences were identified.</p> : aiAnalysis.findings.map((finding, index) => <article key={index} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}>
+                    <strong>{finding.category.replaceAll("_", " ")} · {finding.direction.replaceAll("_", " ")}</strong>
+                    <p>{finding.description}</p>
+                    <small>Confidence: {Math.round(Math.max(0, Math.min(1, Number(finding.confidence) || 0)) * 100)}%</small>
+                    <p><small>Earlier: {finding.earlier_evidence}</small></p>
+                    <p><small>Later: {finding.later_evidence}</small></p>
+                  </article>)}
+                  {aiAnalysis.limitations?.length ? <div><strong>Limitations</strong><ul>{aiAnalysis.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
+                  <p><small>Model: {aiModel}. AI findings are suggestions, not proof. Review them before relying on them.</small></p>
+                  <button onClick={saveAIReport} disabled={busy}>Save AI report to passport</button>
+                </div> : null}
               </div>
               <label htmlFor="change-summary">What changed?</label>
               <textarea id="change-summary" value={changeSummary} onChange={(e) => setChangeSummary(e.target.value)} placeholder="Describe only what you can observe, such as a new scratch, missing part, repair, or condition change..." />
