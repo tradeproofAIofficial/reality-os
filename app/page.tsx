@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
+type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
 
 async function sha256(file: File) {
   const bytes = await file.arrayBuffer();
@@ -27,6 +28,10 @@ export default function Home() {
   const [observations, setObservations] = useState<Observation[]>([]);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [earlierId, setEarlierId] = useState("");
+  const [laterId, setLaterId] = useState("");
+  const [changeSummary, setChangeSummary] = useState("");
+  const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -62,6 +67,14 @@ export default function Home() {
       if (error) { setStatus(error.message); return; }
       const items = (rows ?? []) as Observation[];
       setObservations(items);
+      if (items.length >= 2) {
+        setEarlierId((current) => current && items.some((item) => item.id === current) ? current : items[items.length - 1].id);
+        setLaterId((current) => current && items.some((item) => item.id === current) ? current : items[0].id);
+      } else { setEarlierId(""); setLaterId(""); }
+      const { data: changes, error: changesError } = await supabase!.from("change_events").select("id,earlier_observation_id,later_observation_id,change_summary,status,created_at").eq("asset_id", selectedAsset).order("created_at", { ascending: false });
+      if (cancelled) return;
+      if (changesError) { setStatus(changesError.message); return; }
+      setChangeEvents((changes ?? []) as ChangeEventRecord[]);
       if (!items.length) { setEvidence([]); return; }
       const { data: files, error: filesError } = await supabase!.from("evidence_files")
         .select("id,observation_id,storage_path,original_filename,mime_type")
@@ -77,6 +90,17 @@ export default function Home() {
     loadHistory();
     return () => { cancelled = true; };
   }, [userId, selectedAsset, historyRefresh]);
+
+  async function saveComparison() {
+    if (!supabase || !userId || !selectedAsset) return;
+    if (!earlierId || !laterId || earlierId === laterId) return setStatus("Choose two different observations to compare.");
+    if (!changeSummary.trim()) return setStatus("Describe the change you observed before saving.");
+    setBusy(true); setStatus("Saving documented comparison...");
+    const { data, error } = await supabase.from("change_events").insert({ asset_id: selectedAsset, owner_id: userId, earlier_observation_id: earlierId, later_observation_id: laterId, change_summary: changeSummary.trim(), status: "user_confirmed" }).select("id,earlier_observation_id,later_observation_id,change_summary,status,created_at").single();
+    if (error) setStatus(error.message);
+    else { setChangeEvents((current) => [data as ChangeEventRecord, ...current]); setChangeSummary(""); setStatus("Comparison saved to this Reality Passport."); }
+    setBusy(false);
+  }
 
   async function signIn() {
     if (!supabase) return setStatus("Add your Supabase URL and anon key to .env.local first.");
@@ -220,6 +244,23 @@ export default function Home() {
               <small>{media.length} file(s) selected. Maximum 100 MB per file.</small>
             </div>
             <p><button onClick={recordObservation} disabled={busy || !selectedAsset}>Save observation and evidence</button></p>
+          </section>
+          <section className="panel">
+            <h2>Reality Delta Engine · Compare observations</h2>
+            <p>Choose an earlier and a later observation. Review their saved evidence, then record the change you can actually verify.</p>
+            {observations.length < 2 ? <p>At least two saved observations are needed before a comparison can be made.</p> : <>
+              <label htmlFor="earlier-observation">Earlier observation</label>
+              <select id="earlier-observation" value={earlierId} onChange={(e) => setEarlierId(e.target.value)}>{observations.map((item) => <option key={item.id} value={item.id}>{new Date(item.server_received_at || item.created_at).toLocaleString()} · {item.notes || "No notes"}</option>)}</select>
+              <label htmlFor="later-observation">Later observation</label>
+              <select id="later-observation" value={laterId} onChange={(e) => setLaterId(e.target.value)}>{observations.map((item) => <option key={item.id} value={item.id}>{new Date(item.server_received_at || item.created_at).toLocaleString()} · {item.notes || "No notes"}</option>)}</select>
+              <div className="grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
+                {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
+              </div>
+              <label htmlFor="change-summary">What changed?</label>
+              <textarea id="change-summary" value={changeSummary} onChange={(e) => setChangeSummary(e.target.value)} placeholder="Describe only what you can observe, such as a new scratch, missing part, repair, or condition change..." />
+              <button onClick={saveComparison} disabled={busy || !earlierId || !laterId || earlierId === laterId}>Save documented comparison</button>
+            </>}
+            {changeEvents.length > 0 ? <div style={{ marginTop: 18 }}><h3>Recorded changes</h3>{changeEvents.map((event) => <article key={event.id} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}><strong>{new Date(event.created_at).toLocaleString()}</strong><p>{event.change_summary}</p><small>Status: {event.status === "user_confirmed" ? "User documented" : event.status}</small></article>)}</div> : null}
           </section>
           <section className="panel">
             <h2>Passport history</h2>
