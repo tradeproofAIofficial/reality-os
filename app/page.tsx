@@ -32,7 +32,10 @@ export default function Home() {
   const [earlierId, setEarlierId] = useState("");
   const [laterId, setLaterId] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
-  const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);\n  const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);\n  const [aiModel, setAiModel] = useState("");\n  const [aiBusy, setAiBusy] = useState(false);
+  const [changeEvents, setChangeEvents] = useState<ChangeEventRecord[]>([]);
+  const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);
+  const [aiModel, setAiModel] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
