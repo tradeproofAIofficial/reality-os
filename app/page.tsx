@@ -107,7 +107,11 @@ export default function Home() {
   }
 
   async function analyzeComparison() {
-    if (!supabase || !selectedAsset || !earlierId || !laterId || earlierId === laterId) return;
+    if (!supabase) { setStatus("The app connection is not ready. Refresh the page and sign in again."); return; }
+    if (!selectedAsset) { setStatus("Select a Reality Passport first."); return; }
+    if (!earlierId || !laterId) { setStatus("Choose both an earlier and a later observation."); return; }
+    if (earlierId === laterId) { setStatus("Choose two different observations."); return; }
+    if (!evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))) { setStatus("Add at least one photo to each selected observation."); return; }
     setAiBusy(true); setAiAnalysis(null); setStatus("AI is reviewing the two photos...");
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     const token = sessionData.session?.access_token;
@@ -306,9 +310,10 @@ export default function Home() {
               <div style={{ marginTop: 18, padding: 14, border: "1px solid #b38b35", borderRadius: 12, background: "rgba(15,23,42,.55)" }}>
                 <h3>AI visual review</h3>
                 <p>AI compares the earlier and later photos and reports visible differences. It cannot verify hidden damage, causes, ownership, or what happened between captures.</p>
-                <button onClick={analyzeComparison} disabled={aiBusy || busy || !earlierId || !laterId || earlierId === laterId || !evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))}>
+                <button type="button" onClick={analyzeComparison} disabled={aiBusy || busy || !earlierId || !laterId || earlierId === laterId || !evidence.some((file) => file.observation_id === earlierId && file.mime_type.startsWith("image/")) || !evidence.some((file) => file.observation_id === laterId && file.mime_type.startsWith("image/"))}>
                   {aiBusy ? "Reviewing photos..." : "Analyze changes with AI"}
                 </button>
+                <p role="status" aria-live="polite" style={{ marginTop: 10, color: aiBusy ? "#d6b45d" : "#cbd5e1" }}>{aiBusy ? "Sending the photos for AI review. This may take a few seconds..." : status || "Select two observations with photos, then tap the button to start the AI review."}</p>
                 {aiAnalysis ? <div style={{ marginTop: 14 }}>
                   <strong>AI summary</strong>
                   <p>{aiAnalysis.overall_summary}</p>
