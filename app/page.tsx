@@ -6,7 +6,8 @@ import { supabase } from "../lib/supabase";
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
-type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };\ntype AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
+type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
+type AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
 
 async function sha256(file: File) {
   const bytes = await file.arrayBuffer();
