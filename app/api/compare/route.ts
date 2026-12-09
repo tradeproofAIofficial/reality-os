@@ -3,7 +3,17 @@ import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 
-const MODEL = "openai/gpt-4.1-mini";
+const MODEL = "gemini-3.8-flash";
+
+async function fetchImageAsInlineData(url: string, mimeType: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Could not securely load one of the selected photos.");
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (contentLength > 12 * 1024 * 1024) throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.byteLength > 12 * 1024 * 1024) throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
+  return { mimeType: mimeType || response.headers.get("content-type") || "image/jpeg", data: bytes.toString("base64") };
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -34,7 +44,9 @@ export async function POST(request: NextRequest) {
       .from("observations").select("id,notes,server_received_at,created_at,asset_id")
       .eq("asset_id", assetId).in("id", [earlierObservationId, laterObservationId]);
     if (observationError) return NextResponse.json({ error: observationError.message }, { status: 400 });
-    if (!observations || observations.length !== 2) return NextResponse.json({ error: "Those observations could not be accessed." }, { status: 403 });
+    if (!observations || observations.length !== 2 || observations.some((item) => item.asset_id !== assetId)) {
+      return NextResponse.json({ error: "Those observations could not be accessed." }, { status: 403 });
+    }
 
     const { data: files, error: filesError } = await supabase
       .from("evidence_files").select("observation_id,storage_path,mime_type,original_filename")
@@ -45,60 +57,89 @@ export async function POST(request: NextRequest) {
     const earlierFile = imageFiles.find((file) => file.observation_id === earlierObservationId);
     const laterFile = imageFiles.find((file) => file.observation_id === laterObservationId);
     if (!earlierFile || !laterFile) {
-      return NextResponse.json({ error: "AI comparison needs at least one photo in both the earlier and later observations. Videos and notes alone cannot be visually compared yet." }, { status: 400 });
+      return NextResponse.json({ error: "AI review needs at least one photo in both selected observations. Videos and notes alone cannot be compared yet." }, { status: 400 });
     }
 
-    const earlierSigned = await supabase.storage.from("reality-evidence").createSignedUrl(earlierFile.storage_path, 300);
-    const laterSigned = await supabase.storage.from("reality-evidence").createSignedUrl(laterFile.storage_path, 300);
+    const [earlierSigned, laterSigned] = await Promise.all([
+      supabase.storage.from("reality-evidence").createSignedUrl(earlierFile.storage_path, 300),
+      supabase.storage.from("reality-evidence").createSignedUrl(laterFile.storage_path, 300)
+    ]);
     if (earlierSigned.error || !earlierSigned.data?.signedUrl || laterSigned.error || !laterSigned.data?.signedUrl) {
       return NextResponse.json({ error: "Could not securely open the selected evidence photos." }, { status: 400 });
     }
 
-    const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
-    if (!gatewayToken) return NextResponse.json({ error: "AI analysis is not connected yet. The Vercel AI Gateway credential must be enabled for this deployment." }, { status: 503 });
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return NextResponse.json({ error: "Gemini AI is not connected yet. Add a Gemini API key to the server environment to enable AI visual review." }, { status: 503 });
 
+    const [earlierImage, laterImage] = await Promise.all([
+      fetchImageAsInlineData(earlierSigned.data.signedUrl, earlierFile.mime_type),
+      fetchImageAsInlineData(laterSigned.data.signedUrl, laterFile.mime_type)
+    ]);
     const earlier = observations.find((item) => item.id === earlierObservationId)!;
     const later = observations.find((item) => item.id === laterObservationId)!;
-    const prompt = `You are the visual inspection assistant inside REALITY OS. Compare two photos of the same user-identified asset. Earlier observation notes: ${earlier.notes || "None"}. Later observation notes: ${later.notes || "None"}. Treat the first image as EARLIER and the second as LATER. Report only differences directly visible in the images. Do not infer causes, exact dates, ownership, safety, mechanical condition hidden from view, or facts outside the images. Distinguish visible change from camera angle, lighting, distance, blur, dirt, reflections, and occlusion. If uncertain, say so. Never claim damage or repair unless clearly visible. Return valid JSON only with this shape: {"overall_summary":"short plain-language comparison","findings":[{"category":"damage|wear|missing_item|repair|appearance|position|uncertain","description":"specific visible difference","direction":"new|removed|changed|possibly_changed|not_comparable","confidence":0.0,"earlier_evidence":"what is visible in earlier image","later_evidence":"what is visible in later image"}],"limitations":["short caveat"],"follow_up_needed":true}. Confidence must be a number from 0 to 1. If no reliable difference is visible, return an empty findings array and explain why in overall_summary/limitations.`;
 
-    const aiResponse = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+    const prompt = `You are the visual inspection assistant inside REALITY OS. Compare two photos of the same user-identified asset. EARLIER observation notes: ${earlier.notes || "None"}. LATER observation notes: ${later.notes || "None"}. The first attached image is EARLIER and the second is LATER.
+
+Carefully compare corresponding visible regions. Report only differences directly supported by pixels in the images. Look for possible new scratches, dents, cracks, missing components, repairs, wear, stains, displacement, and appearance changes when visible. Separate actual-looking object changes from camera angle, lighting, distance, zoom, blur, reflections, dirt, occlusion, and image quality. Do not claim a hidden mechanical condition, safety status, exact cause, capture date, location, ownership, or certainty. Do not mistake a viewpoint change for damage. If the images are not comparable, say so. Be conservative and specific.
+
+Return JSON only with this structure:
+{
+ "overall_summary": "plain-language comparison",
+ "findings": [
+  {
+   "category": "damage|wear|missing_item|repair|appearance|position|uncertain",
+   "description": "specific visible difference",
+   "direction": "new|removed|changed|possibly_changed|not_comparable",
+   "confidence": 0.0,
+   "earlier_evidence": "what is visibly present in the earlier photo",
+   "later_evidence": "what is visibly present in the later photo"
+  }
+ ],
+ "limitations": ["short caveat"],
+ "follow_up_needed": false
+}
+Confidence is an estimate from 0 to 1, not a calibrated probability. Use an empty findings array if no reliable change can be identified.`;
+
+    const aiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${gatewayToken}`, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
-        temperature: 0.1,
-        max_tokens: 1200,
-        response_format: { type: "json_object" },
-        messages: [{
-          role: "user",
-          content: [
-            { type: "text", text: prompt },
-            { type: "text", text: "EARLIER PHOTO:" },
-            { type: "image_url", image_url: { url: earlierSigned.data.signedUrl, detail: "high" } },
-            { type: "text", text: "LATER PHOTO:" },
-            { type: "image_url", image_url: { url: laterSigned.data.signedUrl, detail: "high" } }
-          ]
-        }]
+        contents: [{ role: "user", parts: [
+          { text: prompt },
+          { inlineData: earlierImage },
+          { inlineData: laterImage }
+        ] }],
+        generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 1800 }
       })
     });
 
     if (!aiResponse.ok) {
       const errorBody = await aiResponse.text();
-      const message = aiResponse.status === 402 ? "AI Gateway has no available credits. Check the Vercel AI Gateway billing/credits." :
-        aiResponse.status === 401 ? "AI Gateway authentication failed. Check the Vercel AI Gateway connection." :
-        aiResponse.status === 429 ? "AI comparison is temporarily rate-limited. Try again shortly." :
-        `AI analysis request failed (${aiResponse.status}). ${errorBody.slice(0, 220)}`;
+      const message = aiResponse.status === 400 || aiResponse.status === 404
+        ? "Gemini rejected the request or model. Check the API key and model access."
+        : aiResponse.status === 401 || aiResponse.status === 403
+        ? "Gemini API key is invalid or does not have permission."
+        : aiResponse.status === 429
+        ? "Gemini free-tier usage limit reached. Wait for the quota to reset and try again."
+        : `Gemini request failed (${aiResponse.status}). ${errorBody.slice(0, 180)}`;
       return NextResponse.json({ error: message }, { status: 502 });
     }
 
     const result = await aiResponse.json();
-    const content = result.choices?.[0]?.message?.content;
-    if (typeof content !== "string") return NextResponse.json({ error: "The AI returned an unreadable comparison. Please try again." }, { status: 502 });
+    const content = result.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text || "").join("");
+    if (typeof content !== "string" || !content.trim()) return NextResponse.json({ error: "Gemini returned an empty visual report. Try again." }, { status: 502 });
     let analysis;
-    try { analysis = JSON.parse(content); } catch { return NextResponse.json({ error: "The AI returned an invalid report. Please try again." }, { status: 502 }); }
-
+    try {
+      analysis = JSON.parse(content);
+    } catch {
+      return NextResponse.json({ error: "Gemini returned a report that could not be read. Try again." }, { status: 502 });
+    }
+    if (typeof analysis.overall_summary !== "string" || !Array.isArray(analysis.findings) || !Array.isArray(analysis.limitations)) {
+      return NextResponse.json({ error: "Gemini returned an incomplete report. Try again." }, { status: 502 });
+    }
     return NextResponse.json({ analysis, model: MODEL });
-  } catch {
-    return NextResponse.json({ error: "The comparison could not be completed. Please try again." }, { status: 500 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The AI comparison could not be completed.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
