@@ -404,12 +404,27 @@ export default function Home() {
   }
 
   return (
-    <main>
-      <header><div className="brand">REALITY OS</div><small>THE PHYSICAL WORLD, REMEMBERED</small></header>
-      <div className="kicker">Reality Passport · Prototype 0.1</div>
-      <h1>Give the physical world a memory.</h1>
-      <p>Record an object or place today. Return later to compare observations and understand what changed.</p>
-
+    <main className="reality-shell">
+      <header className="app-header">
+        <div className="brand">REALITY OS</div>
+        <div className="header-right"><span className="system-indicator"><i /> PRIVATE SYSTEM</span><small>THE PHYSICAL WORLD, REMEMBERED</small></div>
+      </header>
+      <section className="welcome-block">
+        <div className="kicker">REALITY INTELLIGENCE PLATFORM · 0.1</div>
+        <h1>Every asset has a story.<br /><span>Never lose the details.</span></h1>
+        <p>A secure, evidence-backed memory for the physical world. Track condition, preserve history, and understand what changes over time.</p>
+      </section>
+      {userId ? (
+        <section className="overview-strip" aria-label="Workspace overview">
+          <div className="overview-heading"><div><span className="eyebrow">WORKSPACE OVERVIEW</span><h2>Your reality, organized.</h2></div><span className="secure-label">PRIVATE BY DEFAULT</span></div>
+          <div className="overview-metrics">
+            <div className="metric-card"><span>REALITY PASSPORTS</span><strong>{assets.length}</strong><small>Tracked assets and places</small></div>
+            <div className="metric-card"><span>OBSERVATIONS</span><strong>{observations.length}</strong><small>Saved evidence records</small></div>
+            <div className="metric-card"><span>RECORDED CHANGES</span><strong>{changeEvents.length}</strong><small>Documented history events</small></div>
+          </div>
+        </section>
+      ) : null}
+      <div className="workspace-content">
       {!userId ? (
         <section className="panel">
           <h2>Sign in to begin</h2>
@@ -524,6 +539,7 @@ export default function Home() {
           </section>
         </>
       )}
+      </div>
       {status && <div className="status" role="status">{status}</div>}
       <footer>Prototype notice: records document submitted observations. They do not independently prove capture time, location, ownership, or cause of damage.</footer>
     </main>
