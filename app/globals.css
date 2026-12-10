@@ -257,3 +257,34 @@ footer {
   .metric-card { padding: 13px 15px; }
   .overview-heading { align-items: flex-start; flex-direction: column; }
 }
+
+
+/* Reality Passport record presentation */
+.passport-selector { border-color: rgba(201,169,110,.22); }
+.passport-selector .grid:first-child { align-items: center; }
+.passport-selector .grid:first-child > div:first-child h2 { font-family: Georgia, serif; font-size: 25px; font-weight: 500; }
+.capture-panel { background: linear-gradient(145deg, rgba(18,31,51,.97), rgba(9,16,28,.96)); }
+.section-heading { margin-bottom: 20px; }
+.section-heading h2 { margin: 7px 0 6px; font-family: Georgia, serif; font-size: 25px !important; font-weight: 500; }
+.section-heading p { margin: 0; }
+.compare-panel { border-color: rgba(77,143,240,.2); }
+.ai-review-card { margin-top: 20px; padding: 22px; border: 1px solid rgba(201,169,110,.3); border-radius: 14px; background: linear-gradient(145deg, rgba(23,39,62,.9), rgba(8,15,26,.9)); box-shadow: inset 0 1px rgba(255,255,255,.035); }
+.ai-review-card > h3 { font-family: Georgia, serif; font-size: 19px; }
+.ai-report-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.ai-report-heading strong { color: #b9c7d9; font-size: 11px; font-weight: 600; }
+.finding-row { margin-top: 13px; padding: 15px 0 2px; border-top: 1px solid rgba(148,171,202,.16); }
+.finding-row > strong { color: #e8d4aa; text-transform: capitalize; }
+.recorded-changes { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.recorded-changes article { padding: 15px 0 4px !important; margin: 0 !important; border-top: 1px solid rgba(148,171,202,.13) !important; }
+.history-panel { overflow: visible; }
+.timeline-entry { position: relative; margin: 0 0 0 9px; padding: 0 0 27px 25px; border-left: 1px solid rgba(201,169,110,.34); }
+.timeline-entry::before { content: ""; position: absolute; left: -5px; top: 3px; width: 9px; height: 9px; border: 2px solid #d0b477; border-radius: 50%; background: #0b1422; box-shadow: 0 0 13px rgba(201,169,110,.22); }
+.timeline-entry > strong { display: inline-block; margin-bottom: 6px; color: #e4d1a8; font-size: 12px; letter-spacing: .02em; }
+.timeline-entry .grid { margin-top: 14px; }
+.timeline-entry img, .timeline-entry video { max-height: 230px; object-fit: cover; }
+.workspace-content .panel > .grid { align-items: start; }
+@media (max-width: 640px) {
+  .ai-review-card { padding: 17px; }
+  .ai-report-heading { align-items: flex-start; flex-direction: column; }
+  .timeline-entry { padding-left: 19px; }
+}
