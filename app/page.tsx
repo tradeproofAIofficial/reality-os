@@ -434,7 +434,7 @@ export default function Home() {
         </section>
       ) : (
         <>
-          <section className="panel">
+          <section className="panel passport-selector">
             <div className="grid">
               <div><h2>Your Reality Passports</h2><p>Create a record for a home, vehicle, object, machine, or location.</p></div>
               <div style={{ textAlign: "right" }}><button onClick={signOut}>Sign out</button></div>
@@ -456,8 +456,8 @@ export default function Home() {
               </select>
             </>}
           </section>
-          <section className="panel">
-            <h2>Capture an observation</h2>
+          <section className="panel capture-panel">
+            <div className="section-heading"><span className="eyebrow">ADD TO YOUR RECORD</span><h2>Capture an observation</h2></div>
             <p>Add photos, video, and notes. Each upload receives a SHA-256 file digest and a server receipt timestamp.</p>
             <label htmlFor="observation-notes">What are we looking at?</label>
             <textarea id="observation-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Describe the current condition, visible details, or context..." />
@@ -468,8 +468,8 @@ export default function Home() {
             </div>
             <p><button onClick={recordObservation} disabled={busy || !selectedAsset}>Save observation and evidence</button></p>
           </section>
-          <section className="panel">
-            <h2>Reality Delta Engine · Compare observations</h2>
+          <section className="panel compare-panel">
+            <div className="section-heading"><span className="eyebrow">CHANGE INTELLIGENCE</span><h2>Reality Delta Engine</h2><p>Compare evidence across time and document what changed.</p></div>
             <p>Choose an earlier and a later observation. Review their saved evidence, then record the change you can actually verify.</p>
             {observations.length < 2 ? <p>At least two saved observations are needed before a comparison can be made.</p> : <>
               <label htmlFor="earlier-observation">Earlier observation</label>
@@ -479,16 +479,16 @@ export default function Home() {
               <div className="grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
                 {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
               </div>
-              <div style={{ marginTop: 18, padding: 14, border: "1px solid #b38b35", borderRadius: 12, background: "rgba(15,23,42,.55)" }}>
+              <div className="ai-review-card">
                 <h3>AI visual inspection</h3>
                 <p>Ask a vision model to compare both photos and describe possible visible changes. Review its findings; this is not a professional inspection or proof of cause.</p>
                 <button type="button" onClick={runAIComparison} disabled={comparisonBusy || busy || !earlierId || !laterId || earlierId === laterId}>
                   {comparisonBusy ? "AI reviewing photos..." : "Run AI visual review"}
                 </button>
                 {aiAnalysis ? <div style={{ marginTop: 14 }}>
-                  <strong>AI report · {aiModel}</strong>
+                  <div className="ai-report-heading"><span className="eyebrow">AI VISUAL REVIEW</span><strong>{aiModel}</strong></div>
                   <p>{aiAnalysis.overall_summary}</p>
-                  {aiAnalysis.findings.length ? aiAnalysis.findings.map((finding, index) => <article key={index} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}>
+                  {aiAnalysis.findings.length ? aiAnalysis.findings.map((finding, index) => <article className="finding-row" key={index}>
                     <strong>{finding.category.replaceAll("_", " ")} · {finding.direction.replaceAll("_", " ")}</strong>
                     <p>{finding.description}</p>
                     <small>Confidence estimate: {Math.round(Math.max(0, Math.min(1, finding.confidence)) * 100)}%</small>
@@ -516,12 +516,12 @@ export default function Home() {
               <textarea id="change-summary" value={changeSummary} onChange={(e) => setChangeSummary(e.target.value)} placeholder="Describe only what you can observe, such as a new scratch, missing part, repair, or condition change..." />
               <button onClick={saveComparison} disabled={busy || !earlierId || !laterId || earlierId === laterId}>Save documented comparison</button>
             </>}
-            {changeEvents.length > 0 ? <div style={{ marginTop: 18 }}><h3>Recorded changes</h3>{changeEvents.map((event) => <article key={event.id} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}><strong>{new Date(event.created_at).toLocaleString()}</strong><p>{event.change_summary}</p><small>Status: {event.status === "user_confirmed" ? "User documented" : event.status}</small></article>)}</div> : null}
+            {changeEvents.length > 0 ? <div className="recorded-changes"><h3>Recorded changes</h3>{changeEvents.map((event) => <article key={event.id} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}><strong>{new Date(event.created_at).toLocaleString()}</strong><p>{event.change_summary}</p><small>Status: {event.status === "user_confirmed" ? "User documented" : event.status}</small></article>)}</div> : null}
           </section>
-          <section className="panel">
-            <h2>Passport history</h2>
+          <section className="panel history-panel">
+            <div className="section-heading"><span className="eyebrow">PERMANENT RECORD</span><h2>Evidence timeline</h2><p>A chronological record of submitted observations and supporting media.</p></div>
             {observations.length === 0 ? <p>No observations are visible for this passport yet.</p> : observations.map((item) => (
-              <article key={item.id} style={{ borderTop: "1px solid #334155", paddingTop: 14, marginTop: 14 }}>
+              <article className="timeline-entry" key={item.id}>
                 <strong>{new Date(item.server_received_at || item.created_at).toLocaleString()}</strong>
                 <p>{item.notes || "No details entered."}</p>
                 <div className="grid">
