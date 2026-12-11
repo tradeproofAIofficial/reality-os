@@ -35,6 +35,8 @@ export default function RepairShopPortal() {
   const [accessRows, setAccessRows] = useState<AccessRow[]>([]);
   const [inviteRows, setInviteRows] = useState<InviteRow[]>([]);
   const [providerVehicles, setProviderVehicles] = useState<ProviderVehicle[]>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [teamRole, setTeamRole] = useState("");
   const [selectedProviderVehicle, setSelectedProviderVehicle] = useState("");
   const [shopName, setShopName] = useState("");
   const [technicianName, setTechnicianName] = useState("");
@@ -85,6 +87,13 @@ export default function RepairShopPortal() {
       }
       const rows = (data ?? []) as ProviderVehicle[];
       setProviderVehicles(rows);
+      const { data: teamData } = await supabase!.rpc("get_my_repair_shop_team");
+      const membership = (teamData ?? []).find((member: { member_user_id?: string; member_active?: boolean }) => member.member_user_id === userId && member.member_active);
+      if (membership) {
+        setWorkspaceName(membership.workspace_name ?? "");
+        setTeamRole(membership.member_role ?? "");
+        if (membership.workspace_name) setShopName(membership.workspace_name);
+      }
       setSelectedProviderVehicle((current) => current || rows[0]?.asset_id || "");
     }
     loadOwner();
@@ -262,6 +271,7 @@ export default function RepairShopPortal() {
             {providerVehicles.length ? <select style={field} value={selectedProviderVehicle} onChange={(e) => setSelectedProviderVehicle(e.target.value)}>
               {providerVehicles.map((v) => <option key={v.asset_id} value={v.asset_id}>{v.asset_name}</option>)}
             </select> : <p style={{ color: "#aab7d2" }}>No vehicle access yet. Ask the owner to invite this exact email address.</p>}
+            {workspaceName ? <p style={{ color: "#d6b45c", marginTop: 14 }}>Shop workspace: <strong>{workspaceName}</strong> · Your role: <strong style={{ textTransform: "capitalize" }}>{teamRole}</strong></p> : null}
             {providerVehicles.length ? <div style={{ marginTop: 22, borderTop: "1px solid #263b62", paddingTop: 18 }}>
               <h2>Submit service record</h2>
               <p style={{ color: "#aab7d2" }}>Vehicle: {selectedVehicleName}. This submission is attributed to your shop account and remains distinct from an independent professional verification.</p>
