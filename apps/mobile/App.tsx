@@ -175,6 +175,7 @@ export default function App() {
       }).select("id").single();
     if (observationError) { setBusy(false); setStatus(observationError.message); return; }
 
+    const uploadedPaths: string[] = [];
     for (const file of files) {
       try {
         const response = await fetch(file.uri);
@@ -188,6 +189,7 @@ export default function App() {
         const { error: uploadError } = await supabase.storage.from("reality-evidence")
           .upload(storagePath, bytes, { contentType: mime, upsert: false });
         if (uploadError) throw uploadError;
+        uploadedPaths.push(storagePath);
         const { error: metadataError } = await supabase.from("evidence_files").insert({
           observation_id: observation.id, asset_id: selectedAsset.id, owner_id: userId,
           storage_path: storagePath, original_filename: original, mime_type: mime,
@@ -195,7 +197,14 @@ export default function App() {
         });
         if (metadataError) throw metadataError;
       } catch (error) {
-        setStatus(error instanceof Error ? error.message : "Evidence upload failed.");
+        // Roll back this observation so a failed multi-file upload does not leave
+        // a misleading partial record or orphaned evidence objects.
+        await supabase.from("evidence_files").delete().eq("observation_id", observation.id);
+        if (uploadedPaths.length) {
+          await supabase.storage.from("reality-evidence").remove(uploadedPaths);
+        }
+        await supabase.from("observations").delete().eq("id", observation.id);
+        setStatus(error instanceof Error ? error.message : "Evidence upload failed. The incomplete observation was removed; please try again.");
         setBusy(false);
         return;
       }
