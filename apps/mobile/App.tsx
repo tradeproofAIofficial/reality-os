@@ -41,6 +41,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [passportSearch, setPassportSearch] = useState("");
+  const [editingAsset, setEditingAsset] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newType, setNewType] = useState<AssetType>("vehicle");
@@ -72,8 +75,13 @@ export default function App() {
   }, [userId]);
 
   useEffect(() => {
-    if (selectedId) void loadObservations(selectedId);
-    else setObservations([]);
+    if (selectedId) {
+      void loadObservations(selectedId);
+      const current = assets.find((asset) => asset.id === selectedId);
+      setEditName(current?.name ?? "");
+      setEditDescription(current?.description ?? "");
+      setEditingAsset(false);
+    } else setObservations([]);
   }, [selectedId]);
 
   async function refreshAll() {
@@ -134,6 +142,23 @@ export default function App() {
     const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email" });
     setBusy(false);
     setStatus(error ? error.message : "Signed in.");
+  }
+
+  async function updateAsset() {
+    if (!supabase || !selectedAsset || !editName.trim()) {
+      setStatus("Enter a name before saving passport details.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.from("assets").update({
+      name: editName.trim(),
+      description: editDescription.trim() || null,
+    }).eq("id", selectedAsset.id);
+    setBusy(false);
+    if (error) { setStatus(error.message); return; }
+    await loadAssets();
+    setEditingAsset(false);
+    setStatus("Passport details updated.");
   }
 
   async function createAsset() {
@@ -325,7 +350,19 @@ export default function App() {
         {selectedAsset && (
           <View style={{ backgroundColor: PANEL, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#263954", gap: 12 }}>
             <Text style={{ color: GOLD, fontWeight: "800", letterSpacing: 1 }}>PASSPORT HISTORY</Text>
-            <Text style={{ color: "white", fontSize: 21, fontWeight: "900" }}>{selectedAsset.name}</Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={{ color: "white", fontSize: 21, fontWeight: "900", flex: 1 }}>{selectedAsset.name}</Text>
+              <Pressable onPress={() => { setEditName(selectedAsset.name); setEditDescription(selectedAsset.description ?? ""); setEditingAsset((value) => !value); }}>
+                <Text style={{ color: GOLD, fontWeight: "800" }}>{editingAsset ? "Close edit" : "Edit details"}</Text>
+              </Pressable>
+            </View>
+            {editingAsset && (
+              <View style={{ backgroundColor: "#0B1423", borderRadius: 12, padding: 12, gap: 10 }}>
+                <TextInput value={editName} onChangeText={setEditName} placeholder="Passport name" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12 }} />
+                <TextInput value={editDescription} onChangeText={setEditDescription} placeholder="Description" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 64 }} />
+                <Action title={busy ? "Saving…" : "Save passport details"} onPress={updateAsset} disabled={busy} />
+              </View>
+            )}
             <TextInput value={notes} onChangeText={setNotes} placeholder="What would you like to record?" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 76, textAlignVertical: "top" }} />
             <View style={{ flexDirection: "row", gap: 10 }}>
               <View style={{ flex: 1 }}><Action title="Take photo" onPress={() => chooseFiles(true)} disabled={busy} /></View>
