@@ -122,3 +122,15 @@ revoke all on function public.review_professional_attestation(uuid, text, text) 
 grant execute on function public.review_professional_attestation(uuid, text, text) to authenticated;
 grant select on public.professional_reviewer_accounts to authenticated;
 grant select on public.professional_attestation_reviews to authenticated;
+
+-- Active reviewers may read only documents attached to records in their review queue.
+drop policy if exists "Active reviewers can read attestation documents" on storage.objects;
+create policy "Active reviewers can read attestation documents" on storage.objects
+for select to authenticated using (
+  bucket_id = 'professional-attestations'
+  and exists (
+    select 1 from public.professional_attestations a
+    join public.professional_reviewer_accounts r on r.user_id = auth.uid() and r.active = true
+    where a.supporting_document_path = name
+  )
+);
