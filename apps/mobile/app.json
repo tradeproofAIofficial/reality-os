@@ -31,7 +31,9 @@
       ]
     ],
     "extra": {
-      "eas": {}
+      "eas": {
+        "projectId": "a289973d-7d76-4af9-bf60-f49bf96784c8"
+      }
     }
   }
 }
