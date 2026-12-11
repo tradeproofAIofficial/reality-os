@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, Image, Linking, Pressable, SafeAreaView, ScrollView,
   Text, TextInput, View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -222,6 +222,15 @@ export default function App() {
     setStatus("Observation and evidence saved. The server receipt time is recorded; the hash helps detect later file changes.");
   }
 
+  async function openEvidence(url?: string) {
+    if (!url) return;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      setStatus("This evidence could not be opened on this device. Refresh the passport and try again.");
+    }
+  }
+
   async function deleteAccount() {
     const client = supabase;
     if (!client || !userId) return;
@@ -321,7 +330,8 @@ export default function App() {
                 <Text style={{ color: "white" }}>{item.notes || "Evidence record"}</Text>
                 {item.evidence.map((file) => (
                   <View key={file.id} style={{ gap: 5 }}>
-                    {file.url && file.mime_type.startsWith("image/") && <Image source={{ uri: file.url }} style={{ width: "100%", height: 180, borderRadius: 10 }} resizeMode="cover" />}
+                    {file.url && file.mime_type.startsWith("image/") && <Pressable onPress={() => openEvidence(file.url)}><Image source={{ uri: file.url }} style={{ width: "100%", height: 180, borderRadius: 10 }} resizeMode="cover" /></Pressable>}
+                    {file.url && <Pressable onPress={() => openEvidence(file.url)} style={{ backgroundColor: "#1A2940", borderRadius: 9, paddingVertical: 10, paddingHorizontal: 12, alignSelf: "flex-start" }}><Text style={{ color: GOLD, fontWeight: "800" }}>{file.mime_type.startsWith("video/") ? "Open video" : "Open full-size image"}</Text></Pressable>}
                     <Text style={{ color: MUTED, fontSize: 12 }}>{file.original_filename} · {(file.byte_size / 1024 / 1024).toFixed(2)} MB</Text>
                     <Text style={{ color: "#71829A", fontSize: 10 }}>SHA-256: {file.sha256_hex.slice(0, 24)}…</Text>
                   </View>
