@@ -74,6 +74,31 @@ export default function ServiceHistoryPage() {
   }, [userId, selected]);
 
   const visible = useMemo(() => records.filter((r) => filter === "all" || (filter === "shop" ? r.source_type === "shop_submitted" : r.source_type !== "shop_submitted")), [records, filter]);
+  function exportCsv() {
+    const headers = ["Service date","Vehicle","Service type","Odometer miles","Cost","Shop","Technician","Invoice reference","Parts / materials","Work notes","Record source"];
+    const vehicleName = vehicles.find((vehicle) => vehicle.id === selected)?.name ?? "";
+    const escapeCell = (value: unknown) => {
+      const raw = value == null ? "" : String(value);
+      return `"${raw.replace(/"/g, '""')}"`;
+    };
+    const rows = visible.map((record) => [
+      record.service_date, vehicleName, record.service_type, record.odometer_miles,
+      record.total_cost, record.provider_business_name || record.shop_name,
+      record.provider_technician_name || record.technician_name, record.invoice_reference,
+      record.parts, record.labor_notes, record.source_type === "shop_submitted" ? "Shop submitted - not independently verified" : "Owner entered"
+    ]);
+    const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(",")).join("\\r\\n");
+    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `reality-os-service-history-${vehicleName.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "vehicle"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const totalSpend = records.reduce((sum, row) => sum + Number(row.total_cost ?? 0), 0);
   const latestOdometer = records.find((row) => row.odometer_miles !== null)?.odometer_miles;
 
@@ -98,6 +123,7 @@ export default function ServiceHistoryPage() {
             </select>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
               <button onClick={() => window.print()} style={{ background: "#d6b45c", color: "#10182a", border: 0, borderRadius: 8, padding: "11px 16px", fontWeight: 700 }}>Print / Save PDF</button>
+              <button onClick={exportCsv} disabled={!visible.length} style={{ background: "#172642", color: "white", border: "1px solid #334b76", borderRadius: 8, padding: "10px 14px" }}>Export CSV</button>
               <button onClick={() => setFilter("all")} style={{ background: filter === "all" ? "#31476e" : "#172642", color: "white", border: "1px solid #334b76", borderRadius: 8, padding: "10px 14px" }}>All records</button>
               <button onClick={() => setFilter("owner")} style={{ background: filter === "owner" ? "#31476e" : "#172642", color: "white", border: "1px solid #334b76", borderRadius: 8, padding: "10px 14px" }}>Owner entered</button>
               <button onClick={() => setFilter("shop")} style={{ background: filter === "shop" ? "#31476e" : "#172642", color: "white", border: "1px solid #334b76", borderRadius: 8, padding: "10px 14px" }}>Shop submitted</button>
