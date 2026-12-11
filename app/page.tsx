@@ -8,7 +8,7 @@ type RealityLink = { id: string; owner_id: string; from_asset_id: string; to_ass
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; sha256_hex: string | null; byte_size: number | null; signedUrl?: string };
 type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
-type ProfessionalAttestation = { id: string; verifier_name: string; organization_name: string; credential_type: string; credential_id: string | null; jurisdiction: string | null; inspection_date: string; scope: string; findings: string | null; status: string; submitted_at: string };
+type ProfessionalAttestation = { id: string; verifier_name: string; organization_name: string; credential_type: string; credential_id: string | null; jurisdiction: string | null; inspection_date: string; scope: string; findings: string | null; supporting_document_path: string | null; signedDocumentUrl?: string; status: string; submitted_at: string };
 type LocalComparison = { changedPercent: number; meanDifference: number; summary: string };
 type AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
 
@@ -56,6 +56,7 @@ export default function Home() {
   const [inspectionDate, setInspectionDate] = useState("");
   const [inspectionScope, setInspectionScope] = useState("");
   const [inspectionFindings, setInspectionFindings] = useState("");
+  const [attestationDocument, setAttestationDocument] = useState<File | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -137,15 +138,22 @@ export default function Home() {
     if (!supabase || !userId || !selectedAsset) { setAttestations([]); return; }
     let cancelled = false;
     supabase.from("professional_attestations")
-      .select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,status,submitted_at")
+      .select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,supporting_document_path,status,submitted_at")
       .eq("asset_id", selectedAsset)
       .order("submitted_at", { ascending: false })
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (cancelled) return;
         if (error) {
           setAttestations([]);
           if (error.code !== "42P01" && !error.message.toLowerCase().includes("professional_attestations")) setStatus(error.message);
-        } else setAttestations((data ?? []) as ProfessionalAttestation[]);
+        } else {
+          const rows = await Promise.all((data ?? []).map(async (record) => {
+            if (!record.supporting_document_path) return record as ProfessionalAttestation;
+            const { data: signed } = await supabase!.storage.from("professional-attestations").createSignedUrl(record.supporting_document_path, 3600);
+            return { ...record, signedDocumentUrl: signed?.signedUrl } as ProfessionalAttestation;
+          }));
+          if (!cancelled) setAttestations(rows);
+        }
       });
     return () => { cancelled = true; };
   }, [userId, selectedAsset]);
@@ -157,6 +165,10 @@ export default function Home() {
       return;
     }
     setBusy(true);
+    if (attestationDocument && (attestationDocument.size > 15 * 1024 * 1024 || !["application/pdf","image/jpeg","image/png","image/webp"].includes(attestationDocument.type))) {
+      setStatus("Supporting document must be a PDF, JPG, PNG, or WEBP file no larger than 15 MB.");
+      return;
+    }
     const { data, error } = await supabase.from("professional_attestations").insert({
       owner_id: userId, asset_id: selectedAsset,
       verifier_name: verifierName.trim(), organization_name: organizationName.trim(),
@@ -164,14 +176,26 @@ export default function Home() {
       jurisdiction: jurisdiction.trim() || null, inspection_date: inspectionDate,
       scope: inspectionScope.trim(), findings: inspectionFindings.trim() || null,
       status: "submitted"
-    }).select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,status,submitted_at").single();
+    }).select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,supporting_document_path,status,submitted_at").single();
     if (error) {
       setStatus(error.message.includes("professional_attestations") ? "Run the new Professional Attestations database migration before submitting." : error.message);
     } else {
-      setAttestations((current) => [data as ProfessionalAttestation, ...current]);
+      let savedRecord = data as ProfessionalAttestation;
+      if (attestationDocument) {
+        const safeName = attestationDocument.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+        const storagePath = `${userId}/${data.id}/${safeName}`;
+        const { error: uploadError } = await supabase.storage.from("professional-attestations").upload(storagePath, attestationDocument, { upsert: false, contentType: attestationDocument.type });
+        if (uploadError) {
+          setStatus(`Professional record saved as pending, but its document upload failed: ${uploadError.message}`);
+        } else {
+          const { error: pathError } = await supabase.from("professional_attestations").update({ supporting_document_path: storagePath }).eq("id", data.id).eq("owner_id", userId).eq("status", "submitted");
+          if (pathError) setStatus(`Record saved and document uploaded, but the document link could not be attached: ${pathError.message}`);
+          else savedRecord = { ...savedRecord, supporting_document_path: storagePath, signedDocumentUrl: URL.createObjectURL(attestationDocument) };
+        }
+      } else setStatus("Professional record submitted and labeled pending review. It is not yet independently verified.");
+      setAttestations((current) => [savedRecord, ...current]);
       setVerifierName(""); setOrganizationName(""); setCredentialId(""); setJurisdiction("");
-      setInspectionDate(""); setInspectionScope(""); setInspectionFindings("");
-      setStatus("Professional record submitted and labeled pending review. It is not yet independently verified.");
+      setInspectionDate(""); setInspectionScope(""); setInspectionFindings(""); setAttestationDocument(null);
     }
     setBusy(false);
   }
@@ -751,6 +775,8 @@ export default function Home() {
             </div>
             <label htmlFor="inspection-scope">Work / inspection scope</label><textarea id="inspection-scope" value={inspectionScope} onChange={(e) => setInspectionScope(e.target.value)} placeholder="What was inspected, tested, repaired, or assessed?" />
             <label htmlFor="inspection-findings">Findings or report summary (optional)</label><textarea id="inspection-findings" value={inspectionFindings} onChange={(e) => setInspectionFindings(e.target.value)} placeholder="Summarize the professional's written findings. Avoid adding claims not present in the report." />
+            <label htmlFor="attestation-document">Supporting report (optional · PDF, JPG, PNG, WEBP · max 15 MB)</label><input id="attestation-document" type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(e) => setAttestationDocument(e.target.files?.[0] || null)} />
+            {attestationDocument ? <small>Selected: {attestationDocument.name}</small> : null}
             <button type="button" onClick={submitProfessionalAttestation} disabled={busy || !selectedAsset}>Submit for independent review</button>
             <div className="attestation-records"><h3>Submitted professional records · {attestations.length}</h3>
               {attestations.length === 0 ? <p>No professional records submitted for this passport.</p> : attestations.map((record) => <article className="attestation-record" key={record.id}>
@@ -760,6 +786,7 @@ export default function Home() {
                 <small>Inspection date: {new Date(record.inspection_date + "T00:00:00").toLocaleDateString()}</small>
                 <p>{record.scope}</p>
                 {record.findings ? <p>{record.findings}</p> : null}
+                {record.signedDocumentUrl ? <a href={record.signedDocumentUrl} target="_blank" rel="noreferrer">View supporting report</a> : null}
                 <small>Submitted {new Date(record.submitted_at).toLocaleString()} · Not independently verified</small>
               </article>)}
             </div>
