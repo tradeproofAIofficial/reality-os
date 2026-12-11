@@ -32,9 +32,8 @@ jobs:
             echo "Missing GitHub Actions secret EXPO_TOKEN"
             exit 1
           fi
-          EXPO_USER="$(npx --yes eas-cli@latest whoami)"
-          echo "Using Expo account: $EXPO_USER"
-          npx --yes eas-cli@latest project:init --account "$EXPO_USER" --force --non-interactive
+          npx --yes eas-cli@latest whoami
+          npx --yes eas-cli@latest project:init --account realityos816 --force --non-interactive
 
       - name: Configure Expo preview environment
         env:
