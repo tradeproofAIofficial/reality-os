@@ -149,6 +149,16 @@ export default function Home() {
     setBusy(false);
   }
 
+  const graphNeighbors = realityLinks.map((link) => {
+    const outgoing = link.from_asset_id === selectedAsset;
+    const otherId = outgoing ? link.to_asset_id : link.from_asset_id;
+    return { id: otherId, name: assets.find((asset) => asset.id === otherId)?.name || "Passport", relationship: link.relationship_type, linkId: link.id };
+  }).filter((node, index, all) => all.findIndex((item) => item.id === node.id) === index).slice(0, 6);
+  const graphPositions = [
+    { x: 115, y: 72 }, { x: 360, y: 42 }, { x: 605, y: 72 },
+    { x: 115, y: 218 }, { x: 360, y: 248 }, { x: 605, y: 218 }
+  ];
+
   async function saveComparison() {
     if (!supabase || !userId || !selectedAsset) return;
     if (!earlierId || !laterId || earlierId === laterId) return setStatus("Choose two different observations to compare.");
@@ -524,6 +534,34 @@ export default function Home() {
               <input id="graph-notes" value={linkNotes} onChange={(e) => setLinkNotes(e.target.value)} placeholder="Why are these two passports connected?" />
               <button onClick={createRealityLink} disabled={busy || !linkTarget}>Add relationship</button>
             </>}
+            <div className="graph-explorer">
+              <div className="graph-explorer-heading">
+                <div><span className="eyebrow">LIVE RELATIONSHIP MAP</span><h3>Connected world</h3></div>
+                <span>{realityLinks.length} {realityLinks.length === 1 ? "relationship" : "relationships"}</span>
+              </div>
+              {graphNeighbors.length === 0 ? (
+                <div className="graph-empty"><span className="graph-empty-orbit">◎</span><strong>Your graph starts here</strong><p>Add a relationship to see this passport connected to the rest of your world.</p></div>
+              ) : (
+                <div className="graph-canvas">
+                  <svg viewBox="0 0 720 290" role="img" aria-label={`Relationship map showing ${graphNeighbors.length} passports connected to ${assets.find((asset) => asset.id === selectedAsset)?.name || "the selected passport"}`}>
+                    <defs><linearGradient id="graphLine" x1="0" x2="1"><stop offset="0%" stopColor="#4d8ff0" stopOpacity=".3" /><stop offset="50%" stopColor="#c9a96e" stopOpacity=".9" /><stop offset="100%" stopColor="#4d8ff0" stopOpacity=".3" /></linearGradient></defs>
+                    {graphNeighbors.map((node, index) => <line key={node.id} x1="360" y1="145" x2={graphPositions[index].x} y2={graphPositions[index].y} stroke="url(#graphLine)" strokeWidth="2" />)}
+                    {graphNeighbors.map((node, index) => <g key={node.id}>
+                      <circle cx={graphPositions[index].x} cy={graphPositions[index].y} r="35" fill="#102542" stroke="#4d8ff0" strokeOpacity=".8" strokeWidth="1.5" />
+                      <circle cx={graphPositions[index].x} cy={graphPositions[index].y} r="28" fill="none" stroke="#c9a96e" strokeOpacity=".18" />
+                      <text x={graphPositions[index].x} y={graphPositions[index].y + 4} textAnchor="middle" fill="#d9e7fa" fontSize="11" fontWeight="700">{index + 1}</text>
+                      <text x={graphPositions[index].x} y={graphPositions[index].y + 51} textAnchor="middle" fill="#cbd8e9" fontSize="11">{node.name.length > 19 ? node.name.slice(0, 17) + "…" : node.name}</text>
+                    </g>)}
+                    <circle cx="360" cy="145" r="49" fill="#172e4c" stroke="#d4b77c" strokeWidth="2" />
+                    <circle cx="360" cy="145" r="41" fill="none" stroke="#d4b77c" strokeOpacity=".28" />
+                    <text x="360" y="141" textAnchor="middle" fill="#f2dfb6" fontSize="10" fontWeight="800" letterSpacing="1">REALITY</text>
+                    <text x="360" y="157" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="700">{(assets.find((asset) => asset.id === selectedAsset)?.name || "Passport").length > 15 ? (assets.find((asset) => asset.id === selectedAsset)?.name || "Passport").slice(0, 13) + "…" : assets.find((asset) => asset.id === selectedAsset)?.name || "Passport"}</text>
+                  </svg>
+                </div>
+              )}
+              {graphNeighbors.length > 0 ? <div className="graph-node-list">{graphNeighbors.map((node) => <button key={node.id} type="button" onClick={() => setSelectedAsset(node.id)}><span className="graph-node-dot" /><span>{node.name}</span><small>{node.relationship.replaceAll("_", " ")}</small><b>Open →</b></button>)}</div> : null}
+              {realityLinks.length > 6 ? <small className="graph-overflow-note">Showing 6 connected passports in the map. All {realityLinks.length} relationships remain available below.</small> : null}
+            </div>
             <div className="graph-links">
               <h3>Connections for {assets.find((asset) => asset.id === selectedAsset)?.name || "this passport"}</h3>
               {realityLinks.length === 0 ? <p>No connections recorded yet.</p> : realityLinks.map((link) => {
