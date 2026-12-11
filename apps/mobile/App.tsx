@@ -4,7 +4,6 @@ import {
   Text, TextInput, View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import * as Crypto from "expo-crypto";
 import { sha256 } from "js-sha256";
 import { StatusBar } from "expo-status-bar";
 import { supabase } from "./lib/supabase";
@@ -195,10 +194,24 @@ export default function App() {
   }
 
   async function deleteAccount() {
+    if (!supabase || !userId) return;
     Alert.alert(
-      "Account deletion",
-      "Account deletion must be securely processed by the REALITY OS support team so associated records and evidence are handled correctly. Contact support from the website to request deletion.",
-      [{ text: "Close", style: "cancel" }],
+      "Request account deletion?",
+      "This will submit a formal deletion request for your REALITY OS account. Your account remains active until the request is processed.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Submit request", style: "destructive", onPress: async () => {
+          setBusy(true);
+          const { data: userData } = await supabase.auth.getUser();
+          const accountEmail = userData.user?.email;
+          if (!accountEmail) { setBusy(false); setStatus("We could not verify your account email. Please contact support."); return; }
+          const { error } = await supabase.from("account_deletion_requests").insert({ user_id: userId, email: accountEmail });
+          setBusy(false);
+          if (error) { setStatus(error.message); return; }
+          setStatus("Your deletion request has been submitted. Your account remains active until it is processed.");
+          await supabase.auth.signOut();
+        } },
+      ],
     );
   }
 
