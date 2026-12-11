@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabase";
 type Vehicle = { id: string; name: string; asset_type: string };
 type ProviderVehicle = { asset_id: string; asset_name: string; owner_id: string; access_granted_at: string };
 type AccessRow = { id: string; asset_id: string; provider_email: string; active: boolean; granted_at: string };
+type InviteRow = { id: string; asset_id: string; provider_email: string; expires_at: string; redeemed_at: string | null; created_at: string };
 
 const panel: CSSProperties = { background: "#0d1830", border: "1px solid #263b62", borderRadius: 14, padding: 20 };
 const field: React.CSSProperties = { width: "100%", boxSizing: "border-box", background: "#070d1c", color: "#edf2ff", border: "1px solid #334b76", borderRadius: 8, padding: 12, marginTop: 6 };
@@ -32,6 +33,7 @@ export default function RepairShopPortal() {
   const [inviteCode, setInviteCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
   const [accessRows, setAccessRows] = useState<AccessRow[]>([]);
+  const [inviteRows, setInviteRows] = useState<InviteRow[]>([]);
   const [providerVehicles, setProviderVehicles] = useState<ProviderVehicle[]>([]);
   const [selectedProviderVehicle, setSelectedProviderVehicle] = useState("");
   const [shopName, setShopName] = useState("");
@@ -55,7 +57,7 @@ export default function RepairShopPortal() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !userId) { setVehicles([]); setAccessRows([]); setProviderVehicles([]); return; }
+    if (!supabase || !userId) { setVehicles([]); setAccessRows([]); setInviteRows([]); setProviderVehicles([]); return; }
     let cancelled = false;
     async function loadOwner() {
       const { data, error } = await supabase!.from("assets").select("id,name,asset_type")
@@ -68,6 +70,11 @@ export default function RepairShopPortal() {
       const { data: grants, error: grantsError } = await supabase!.from("asset_service_provider_access")
         .select("id,asset_id,provider_email,active,granted_at").eq("owner_id", userId).eq("active", true);
       if (!cancelled && !grantsError) setAccessRows((grants ?? []) as AccessRow[]);
+      const { data: invitations, error: invitesError } = await supabase!.from("asset_service_provider_invites")
+        .select("id,asset_id,provider_email,expires_at,redeemed_at,created_at")
+        .eq("owner_id", userId).order("created_at", { ascending: false }).limit(20);
+      if (!cancelled && !invitesError) setInviteRows((invitations ?? []) as InviteRow[]);
+      if (!cancelled && invitesError) setStatus(`Could not load invitation history: ${invitesError.message}`);
     }
     async function loadProvider() {
       const { data, error } = await supabase!.rpc("get_my_service_provider_assets");
@@ -111,6 +118,10 @@ export default function RepairShopPortal() {
     if (error) setStatus(error.message);
     else {
       setIssuedCode(raw);
+      const { data: invitations } = await supabase.from("asset_service_provider_invites")
+        .select("id,asset_id,provider_email,expires_at,redeemed_at,created_at")
+        .eq("owner_id", userId).order("created_at", { ascending: false }).limit(20);
+      setInviteRows((invitations ?? []) as InviteRow[]);
       setStatus("Invitation created. Share the code privately with the shop. It expires in seven days and can be redeemed once by the invited email.");
     }
     setBusy(false);
@@ -221,6 +232,22 @@ export default function RepairShopPortal() {
               <button style={button} onClick={() => navigator.clipboard.writeText(issuedCode)}>Copy invitation code</button>
               <p style={{ color: "#aab7d2", fontSize: 13 }}>Send this code only to the invited shop. It is shown once; create a new invitation if you lose it.</p>
             </div> : null}
+            <h3 style={{ marginTop: 28 }}>Invitation history</h3>
+            <p style={{ color: "#aab7d2", fontSize: 13 }}>Recent invitations for your vehicles. The invitation code is shown only when first created; this list never displays stored token hashes.</p>
+            {inviteRows.length ? inviteRows.map((invite) => {
+              const expired = new Date(invite.expires_at).getTime() <= Date.now();
+              const state = invite.redeemed_at ? "Redeemed" : expired ? "Expired" : "Awaiting shop";
+              return <div key={invite.id} style={{ borderTop: "1px solid #263b62", padding: "12px 0" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                  <strong>{invite.provider_email}</strong>
+                  <span style={{ color: invite.redeemed_at ? "#8fd3a8" : expired ? "#e7a1a1" : "#d6b45c", fontSize: 13, fontWeight: 700 }}>{state}</span>
+                </div>
+                <div style={{ color: "#aab7d2", fontSize: 13, marginTop: 5 }}>
+                  {vehicles.find((v) => v.id === invite.asset_id)?.name ?? "Vehicle"} · Created {new Date(invite.created_at).toLocaleDateString()} · Expires {new Date(invite.expires_at).toLocaleDateString()}
+                  {invite.redeemed_at ? ` · Redeemed ${new Date(invite.redeemed_at).toLocaleDateString()}` : ""}
+                </div>
+              </div>;
+            }) : <p style={{ color: "#aab7d2" }}>No invitations created yet.</p>}
             <h3 style={{ marginTop: 28 }}>Active shop access</h3>
             {accessRows.length ? accessRows.map((row) => <div key={row.id} style={{ borderTop: "1px solid #263b62", padding: "12px 0", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div><strong>{row.provider_email}</strong><div style={{ color: "#aab7d2", fontSize: 13 }}>{vehicles.find((v) => v.id === row.asset_id)?.name ?? "Vehicle"} · granted {new Date(row.granted_at).toLocaleDateString()}</div></div>
