@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../../lib/supabase";
 
+type AuditRow = { id: string; actor_email: string; target_email: string; action: string; target_role: string; created_at: string };
 type TeamRow = {
   workspace_id: string; workspace_name: string; member_id: string;
   member_user_id: string; member_email: string; member_role: string;
@@ -31,6 +32,7 @@ export default function ShopTeamPage() {
   const [redeemCode, setRedeemCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
   const [team, setTeam] = useState<TeamRow[]>([]);
+  const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Sign in with your Revline shop administrator account.");
 
@@ -51,9 +53,22 @@ export default function ShopTeamPage() {
     if (!supabase || !userId) return;
     const { data, error } = await supabase.rpc("get_my_repair_shop_team");
     if (error) { setStatus(error.message); setTeam([]); return; }
-    setTeam((data ?? []) as TeamRow[]);
-    if (data?.length) setShopName(data[0].workspace_name);
-    else setStatus("No shop workspace found. Create the Revline workspace or redeem an employee invitation.");
+    const rows = (data ?? []) as TeamRow[];
+    setTeam(rows);
+    if (rows.length) {
+      setShopName(rows[0].workspace_name);
+      const mine = rows.find((row) => row.member_user_id === userId && row.member_active);
+      if (mine && (mine.member_role === "owner" || mine.member_role === "admin")) {
+        const { data: audit } = await supabase.from("repair_shop_member_audit")
+          .select("id,actor_email,target_email,action,target_role,created_at")
+          .eq("workspace_id", rows[0].workspace_id)
+          .order("created_at", { ascending: false }).limit(15);
+        setAuditRows((audit ?? []) as AuditRow[]);
+      } else setAuditRows([]);
+    } else {
+      setAuditRows([]);
+      setStatus("No shop workspace found. Create the Revline workspace or redeem an employee invitation.");
+    }
   }
   useEffect(() => { if (userId) loadTeam(); else setTeam([]); }, [userId]);
 
@@ -172,6 +187,16 @@ export default function ShopTeamPage() {
               >{member.member_active ? "Deactivate" : "Reactivate"}</button> : null}
             </div>
           </div>)}
+          {canManage ? <>
+            <h3 style={{ marginTop: 26 }}>Recent access activity</h3>
+            {auditRows.length ? auditRows.map((entry) => <div key={entry.id} style={{ borderTop: "1px solid #263b62", padding: "10px 0", color: "#aab7d2", fontSize: 13 }}>
+              <strong style={{ color: entry.action === "member_deactivated" ? "#e7a1a1" : "#8fd3a8" }}>
+                {entry.action === "member_deactivated" ? "Employee deactivated" : "Employee reactivated"}
+              </strong>
+              <div>{entry.target_email} · {entry.target_role} · by {entry.actor_email}</div>
+              <div style={{ fontSize: 12, marginTop: 3 }}>{new Date(entry.created_at).toLocaleString()}</div>
+            </div>) : <p style={{ color: "#aab7d2", fontSize: 13 }}>No employee access changes recorded yet.</p>}
+          </> : null}
         </section>}
 
         {canManage ? <section style={{ ...panel, marginBottom: 16 }}>
