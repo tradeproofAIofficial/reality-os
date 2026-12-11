@@ -531,8 +531,15 @@ export default function Home() {
                 const otherId = outgoing ? link.to_asset_id : link.from_asset_id;
                 const other = assets.find((asset) => asset.id === otherId);
                 return <article className="graph-link" key={link.id}>
-                  <div><strong>{other?.name || "Passport"}</strong><span>{link.relationship_type.replaceAll("_", " ")}</span>{link.notes ? <p>{link.notes}</p> : null}</div>
-                  <button type="button" onClick={() => deleteRealityLink(link.id)} disabled={busy}>Remove</button>
+                  <div>
+                    <strong>{other?.name || "Passport"}</strong>
+                    <span>{outgoing ? `This passport · ${link.relationship_type.replaceAll("_", " ")} · connected passport` : `Connected passport · ${link.relationship_type.replaceAll("_", " ")} · this passport`}</span>
+                    {link.notes ? <p>{link.notes}</p> : null}
+                  </div>
+                  <div className="graph-link-actions">
+                    <button type="button" onClick={() => setSelectedAsset(otherId)}>Open passport</button>
+                    <button type="button" onClick={() => deleteRealityLink(link.id)} disabled={busy}>Remove</button>
+                  </div>
                 </article>;
               })}
             </div>
