@@ -6,7 +6,7 @@ Cross-platform iOS and Android app built with Expo / React Native. It uses the e
 1. Copy `.env.example` to `.env`.
 2. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` using the existing Supabase project values. These are public client credentials; never add service-role keys, Gemini keys, or cron secrets.
 3. Install dependencies with `npm install`.
-4. Start with `npx expo start`.
+4. In Supabase Authentication → Email Templates, configure the sign-in email to include the one-time code token (for example, `{{ .Token }}`) so the app's code-verification screen works.\n5. Run the account-deletion request migration at `supabase/migrations/202612110004_account_deletion_requests.sql` in the Supabase SQL Editor.\n6. Start with `npx expo start`.
 
 ## Internal builds
 Install EAS CLI, sign in to the Expo account, then run:
@@ -29,4 +29,4 @@ Confirm the publisher has rights to use these identifiers before the first store
 - Save evidence metadata and SHA-256 digest.
 - View observation history and signed evidence previews.
 
-The app distinguishes user-submitted evidence from AI output and professional attestations. A file hash detects later changes to the uploaded bytes; it does not prove original capture time, location, authorship, or ownership.
+The app lets signed-in users submit an in-app account deletion request; the support/admin process must be staffed and tested before store submission. The app distinguishes user-submitted evidence from AI output and professional attestations. A file hash detects later changes to the uploaded bytes; it does not prove original capture time, location, authorship, or ownership.
