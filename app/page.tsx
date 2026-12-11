@@ -6,7 +6,7 @@ import { supabase } from "../lib/supabase";
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
 type RealityLink = { id: string; owner_id: string; from_asset_id: string; to_asset_id: string; relationship_type: string; notes: string | null; created_at: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
-type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
+type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; sha256_hex: string | null; byte_size: number | null; signedUrl?: string };
 type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
 type LocalComparison = { changedPercent: number; meanDifference: number; summary: string };
 type AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
@@ -45,6 +45,7 @@ export default function Home() {
   const [comparisonBusy, setComparisonBusy] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);
   const [aiModel, setAiModel] = useState("");
+  const [integrityChecks, setIntegrityChecks] = useState<Record<string, "checking" | "match" | "mismatch" | "error">>({});
 
   useEffect(() => {
     if (!supabase) return;
@@ -108,7 +109,7 @@ export default function Home() {
       setChangeEvents((changes ?? []) as ChangeEventRecord[]);
       if (!items.length) { setEvidence([]); return; }
       const { data: files, error: filesError } = await supabase!.from("evidence_files")
-        .select("id,observation_id,storage_path,original_filename,mime_type")
+        .select("id,observation_id,storage_path,original_filename,mime_type,sha256_hex,byte_size")
         .in("observation_id", items.map((item) => item.id));
       if (cancelled) return;
       if (filesError) { setStatus(filesError.message); return; }
@@ -194,6 +195,37 @@ export default function Home() {
     { x: 115, y: 72 }, { x: 360, y: 42 }, { x: 605, y: 72 },
     { x: 115, y: 218 }, { x: 360, y: 248 }, { x: 605, y: 218 }
   ];
+
+  async function verifyEvidenceIntegrity(file: Evidence) {
+    if (!file.signedUrl || !file.sha256_hex) {
+      setIntegrityChecks((current) => ({ ...current, [file.id]: "error" }));
+      setStatus("This evidence record has no saved SHA-256 fingerprint to compare.");
+      return;
+    }
+    setIntegrityChecks((current) => ({ ...current, [file.id]: "checking" }));
+    try {
+      const response = await fetch(file.signedUrl);
+      if (!response.ok) throw new Error("The saved evidence file could not be downloaded for verification.");
+      const bytes = await response.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const actualHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const matches = actualHash.toLowerCase() === file.sha256_hex.toLowerCase();
+      setIntegrityChecks((current) => ({ ...current, [file.id]: matches ? "match" : "mismatch" }));
+      setStatus(matches ? "Integrity check passed: the downloaded file matches its saved upload fingerprint." : "Integrity warning: the downloaded file does not match its saved upload fingerprint.");
+    } catch (error) {
+      setIntegrityChecks((current) => ({ ...current, [file.id]: "error" }));
+      setStatus(error instanceof Error ? error.message : "Evidence integrity check failed.");
+    }
+  }
+
+  function integrityLabel(file: Evidence) {
+    const result = integrityChecks[file.id];
+    if (result === "checking") return "Checking file...";
+    if (result === "match") return "Fingerprint matches";
+    if (result === "mismatch") return "Fingerprint mismatch";
+    if (result === "error") return "Could not verify";
+    return file.sha256_hex ? "Not checked yet" : "No saved fingerprint";
+  }
 
   async function saveComparison() {
     if (!supabase || !userId || !selectedAsset) return;
@@ -656,7 +688,7 @@ export default function Home() {
               <label htmlFor="later-observation">Later observation</label>
               <select id="later-observation" value={laterId} onChange={(e) => setLaterId(e.target.value)}>{observations.map((item) => <option key={item.id} value={item.id}>{new Date(item.server_received_at || item.created_at).toLocaleString()} · {item.notes || "No notes"}</option>)}</select>
               <div className="grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-                {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
+                {[{ label: "Earlier evidence", id: earlierId }, { label: "Later evidence", id: laterId }].map((side) => <div key={side.label}><strong>{side.label}</strong>{evidence.filter((file) => file.observation_id === side.id).map((file) => <div key={file.id} style={{ marginTop: 8 }}>{file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", borderRadius: 8 }} /></a> : null}{file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", borderRadius: 8 }} /> : null}<small>{file.original_filename}</small><div className="integrity-row"><span className={`integrity-status integrity-${integrityChecks[file.id] || (file.sha256_hex ? "unchecked" : "missing")}`}>{integrityLabel(file)}</span><button type="button" onClick={() => verifyEvidenceIntegrity(file)} disabled={integrityChecks[file.id] === "checking" || !file.sha256_hex || !file.signedUrl}>Verify</button></div></div>)}{evidence.filter((file) => file.observation_id === side.id).length === 0 ? <p><small>No media in this observation.</small></p> : null}</div>)}
               </div>
               <div className="ai-review-card">
                 <h3>AI visual inspection</h3>
@@ -709,6 +741,9 @@ export default function Home() {
                       {file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", maxWidth: 220, borderRadius: 10 }} /></a> : null}
                       {file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", maxWidth: 300, borderRadius: 10 }} /> : null}
                       <small>{file.original_filename}</small>
+                      <div className="integrity-row"><span className={`integrity-status integrity-${integrityChecks[file.id] || (file.sha256_hex ? "unchecked" : "missing")}`}>{integrityLabel(file)}</span><button type="button" onClick={() => verifyEvidenceIntegrity(file)} disabled={integrityChecks[file.id] === "checking" || !file.sha256_hex || !file.signedUrl}>Verify file integrity</button></div>
+                      {file.sha256_hex ? <small className="hash-display">SHA-256 · {file.sha256_hex}</small> : null}
+                      {file.byte_size !== null ? <small>{(file.byte_size / 1024 / 1024).toFixed(2)} MB</small> : null}
                     </div>
                   ))}
                 </div>
