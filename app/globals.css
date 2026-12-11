@@ -348,3 +348,17 @@ footer {
   .relationship-discovery > button { width: 100%; }
   .suggestion-list { grid-template-columns: 1fr; }
 }
+
+/* Evidence fingerprint verification */
+.integrity-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:7px 0 4px; }
+.integrity-row button { min-height:30px; padding:6px 10px; font-size:10px; }
+.integrity-status { display:inline-flex; align-items:center; gap:6px; font-size:10px; color:#a9b8ca; }
+.integrity-status::before { content:""; width:6px; height:6px; border-radius:50%; background:#718096; }
+.integrity-match { color:#9bd6b0; }
+.integrity-match::before { background:#57c785; box-shadow:0 0 8px rgba(87,199,133,.35); }
+.integrity-mismatch { color:#ff9d9d; }
+.integrity-mismatch::before { background:#f06b6b; }
+.integrity-checking { color:#e4c98e; }
+.integrity-checking::before { background:#d4b77c; }
+.integrity-error,.integrity-missing { color:#d6a0a0; }
+.hash-display { display:block; max-width:100%; overflow-wrap:anywhere; color:#8295ad; font-family:ui-monospace,monospace; font-size:9px; line-height:1.5; }
