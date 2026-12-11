@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { supabase } from "../../lib/supabase";
 
 type Vehicle = { id: string; name: string; asset_type: string };
 type ProviderVehicle = { asset_id: string; asset_name: string; owner_id: string; access_granted_at: string };
 type AccessRow = { id: string; asset_id: string; provider_email: string; active: boolean; granted_at: string };
 
-const panel: React.CSSProperties = { background: "#0d1830", border: "1px solid #263b62", borderRadius: 14, padding: 20 };
+const panel: CSSProperties = { background: "#0d1830", border: "1px solid #263b62", borderRadius: 14, padding: 20 };
 const field: React.CSSProperties = { width: "100%", boxSizing: "border-box", background: "#070d1c", color: "#edf2ff", border: "1px solid #334b76", borderRadius: 8, padding: 12, marginTop: 6 };
 const button: React.CSSProperties = { background: "#d6b45c", color: "#10182a", border: 0, borderRadius: 8, padding: "11px 16px", fontWeight: 700, cursor: "pointer" };
 
@@ -46,7 +46,7 @@ export default function RepairShopPortal() {
 
   useEffect(() => {
     if (!supabase) { setStatus("Supabase is not configured for this deployment."); return; }
-    supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user.id ?? null));
+    supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user.id ?? null); setEmail(data.session?.user.email ?? ""); });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUserId(session?.user.id ?? null);
       setEmail(session?.user.email ?? "");
