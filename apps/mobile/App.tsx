@@ -12,6 +12,7 @@ type AssetType = "property" | "vehicle" | "object" | "equipment" | "location" | 
 type Asset = { id: string; name: string; asset_type: AssetType; description: string | null; created_at: string };
 type Evidence = { id: string; original_filename: string; mime_type: string; byte_size: number; sha256_hex: string; url?: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; evidence: Evidence[] };
+type ServiceRecord = { id: string; service_date: string; odometer_miles: number | null; service_type: string; parts: string | null; labor_notes: string | null };
 
 const GOLD = "#D6B35D";
 const BG = "#080D18";
@@ -40,6 +41,12 @@ export default function App() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
+  const [serviceRecords, setServiceRecords] = useState<ServiceRecord[]>([]);
+  const [serviceDate, setServiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [odometerMiles, setOdometerMiles] = useState("");
+  const [serviceType, setServiceType] = useState("Maintenance");
+  const [serviceParts, setServiceParts] = useState("");
+  const [serviceLabor, setServiceLabor] = useState("");
   const [passportSearch, setPassportSearch] = useState("");
   const [editingAsset, setEditingAsset] = useState(false);
   const [editName, setEditName] = useState("");
@@ -77,17 +84,21 @@ export default function App() {
   useEffect(() => {
     if (selectedId) {
       void loadObservations(selectedId);
+      void loadServiceRecords(selectedId);
       const current = assets.find((asset) => asset.id === selectedId);
       setEditName(current?.name ?? "");
       setEditDescription(current?.description ?? "");
       setEditingAsset(false);
-    } else setObservations([]);
+    } else { setObservations([]); setServiceRecords([]); }
   }, [selectedId]);
 
   async function refreshAll() {
     setBusy(true);
     await loadAssets();
-    if (selectedId) await loadObservations(selectedId);
+    if (selectedId) {
+      await loadObservations(selectedId);
+      await loadServiceRecords(selectedId);
+    }
     setBusy(false);
     setStatus("Your Reality Passports and latest history are up to date.");
   }
@@ -124,6 +135,61 @@ export default function App() {
       rows.push({ ...item, evidence });
     }
     setObservations(rows);
+  }
+
+  async function loadServiceRecords(assetId: string) {
+    if (!supabase) return;
+    const { data, error } = await supabase.from("automotive_service_records")
+      .select("id,service_date,odometer_miles,service_type,parts,labor_notes")
+      .eq("asset_id", assetId)
+      .order("service_date", { ascending: false });
+    if (error) {
+      setStatus(error.message);
+      setServiceRecords([]);
+      return;
+    }
+    setServiceRecords((data ?? []) as ServiceRecord[]);
+  }
+
+  async function saveServiceRecord() {
+    if (!supabase || !userId || !selectedAsset) return;
+    if (selectedAsset.asset_type !== "vehicle") {
+      setStatus("Service records are available on vehicle passports.");
+      return;
+    }
+    if (!serviceType.trim()) {
+      setStatus("Enter the service or repair type.");
+      return;
+    }
+    const mileage = odometerMiles.trim() ? Number(odometerMiles) : null;
+    if (mileage !== null && (!Number.isInteger(mileage) || mileage < 0)) {
+      setStatus("Enter a valid whole-number odometer reading.");
+      return;
+    }
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(serviceDate)) {
+      setStatus("Enter the service date as YYYY-MM-DD.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.from("automotive_service_records").insert({
+      asset_id: selectedAsset.id,
+      owner_id: userId,
+      service_date: serviceDate,
+      odometer_miles: mileage,
+      service_type: serviceType.trim(),
+      parts: serviceParts.trim() || null,
+      labor_notes: serviceLabor.trim() || null,
+    });
+    setBusy(false);
+    if (error) {
+      setStatus(error.message);
+      return;
+    }
+    setOdometerMiles("");
+    setServiceParts("");
+    setServiceLabor("");
+    await loadServiceRecords(selectedAsset.id);
+    setStatus("Automotive service record saved.");
   }
 
   async function sendCode() {
@@ -361,6 +427,27 @@ export default function App() {
                 <TextInput value={editName} onChangeText={setEditName} placeholder="Passport name" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12 }} />
                 <TextInput value={editDescription} onChangeText={setEditDescription} placeholder="Description" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 64 }} />
                 <Action title={busy ? "Saving…" : "Save passport details"} onPress={updateAsset} disabled={busy} />
+              </View>
+            )}
+            {selectedAsset.asset_type === "vehicle" && (
+              <View style={{ backgroundColor: "#0B1423", borderRadius: 12, padding: 13, gap: 10 }}>
+                <Text style={{ color: GOLD, fontSize: 16, fontWeight: "900" }}>SERVICE & REPAIR RECORD</Text>
+                <Text style={{ color: MUTED, fontSize: 12 }}>Add a dated maintenance or repair entry to this vehicle's history.</Text>
+                <TextInput value={serviceDate} onChangeText={setServiceDate} placeholder="Service date (YYYY-MM-DD)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={odometerMiles} onChangeText={setOdometerMiles} placeholder="Odometer mileage (optional)" placeholderTextColor={MUTED} keyboardType="number-pad" style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceType} onChangeText={setServiceType} placeholder="Service type (e.g. oil change, brakes)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceParts} onChangeText={setServiceParts} placeholder="Parts used (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceLabor} onChangeText={setServiceLabor} placeholder="Labor / technician notes (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11, minHeight: 60, textAlignVertical: "top" }} />
+                <Action title={busy ? "Saving…" : "Save service record"} onPress={saveServiceRecord} disabled={busy} />
+                <Text style={{ color: MUTED, fontWeight: "700" }}>{serviceRecords.length} service record(s)</Text>
+                {serviceRecords.map((record) => (
+                  <View key={record.id} style={{ borderTopWidth: 1, borderTopColor: "#344866", paddingTop: 10, gap: 4 }}>
+                    <Text style={{ color: GOLD, fontWeight: "800" }}>{record.service_date} · {record.service_type}</Text>
+                    {record.odometer_miles !== null && <Text style={{ color: "white", fontSize: 12 }}>{record.odometer_miles.toLocaleString()} miles</Text>}
+                    {!!record.parts && <Text style={{ color: MUTED, fontSize: 12 }}>Parts: {record.parts}</Text>}
+                    {!!record.labor_notes && <Text style={{ color: MUTED, fontSize: 12 }}>Technician notes: {record.labor_notes}</Text>}
+                  </View>
+                ))}
               </View>
             )}
             <TextInput value={notes} onChangeText={setNotes} placeholder="What would you like to record?" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12, minHeight: 76, textAlignVertical: "top" }} />
