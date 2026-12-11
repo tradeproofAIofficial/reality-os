@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install mobile dependencies
+        run: npm install
+
       - name: Link or create Expo project
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
