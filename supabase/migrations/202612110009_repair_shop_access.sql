@@ -84,6 +84,7 @@ alter table public.asset_service_provider_access enable row level security;
 drop policy if exists "Owners manage service provider invites" on public.asset_service_provider_invites;
 create policy "Owners manage service provider invites" on public.asset_service_provider_invites
 for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "Owners create service provider invites" on public.asset_service_provider_invites;
 create policy "Owners create service provider invites" on public.asset_service_provider_invites
 for insert to authenticated with check (
   owner_id = auth.uid()
