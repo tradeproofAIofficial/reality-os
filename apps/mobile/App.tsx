@@ -12,7 +12,7 @@ type AssetType = "property" | "vehicle" | "object" | "equipment" | "location" | 
 type Asset = { id: string; name: string; asset_type: AssetType; description: string | null; created_at: string };
 type Evidence = { id: string; original_filename: string; mime_type: string; byte_size: number; sha256_hex: string; url?: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; evidence: Evidence[] };
-type ServiceRecord = { id: string; service_date: string; odometer_miles: number | null; service_type: string; parts: string | null; labor_notes: string | null };
+type ServiceRecord = { id: string; service_date: string; odometer_miles: number | null; service_type: string; parts: string | null; labor_notes: string | null; shop_name: string | null; technician_name: string | null; invoice_reference: string | null; total_cost: number | null };
 
 const GOLD = "#D6B35D";
 const BG = "#080D18";
@@ -47,6 +47,10 @@ export default function App() {
   const [serviceType, setServiceType] = useState("Maintenance");
   const [serviceParts, setServiceParts] = useState("");
   const [serviceLabor, setServiceLabor] = useState("");
+  const [serviceShop, setServiceShop] = useState("");
+  const [serviceTechnician, setServiceTechnician] = useState("");
+  const [serviceInvoice, setServiceInvoice] = useState("");
+  const [serviceCost, setServiceCost] = useState("");
   const [passportSearch, setPassportSearch] = useState("");
   const [editingAsset, setEditingAsset] = useState(false);
   const [editName, setEditName] = useState("");
@@ -140,7 +144,7 @@ export default function App() {
   async function loadServiceRecords(assetId: string) {
     if (!supabase) return;
     const { data, error } = await supabase.from("automotive_service_records")
-      .select("id,service_date,odometer_miles,service_type,parts,labor_notes")
+      .select("id,service_date,odometer_miles,service_type,parts,labor_notes,shop_name,technician_name,invoice_reference,total_cost")
       .eq("asset_id", assetId)
       .order("service_date", { ascending: false });
     if (error) {
@@ -166,8 +170,13 @@ export default function App() {
       setStatus("Enter a valid whole-number odometer reading.");
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) {
-      setStatus("Enter the service date as YYYY-MM-DD.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate) || Number.isNaN(Date.parse(serviceDate)) || new Date(serviceDate).toISOString().slice(0, 10) !== serviceDate) {
+      setStatus("Enter a real service date as YYYY-MM-DD.");
+      return;
+    }
+    const cost = serviceCost.trim() ? Number(serviceCost) : null;
+    if (cost !== null && (!Number.isFinite(cost) || cost < 0 || Math.round(cost * 100) !== cost * 100)) {
+      setStatus("Enter a valid nonnegative cost with no more than two decimal places.");
       return;
     }
     setBusy(true);
@@ -179,6 +188,10 @@ export default function App() {
       service_type: serviceType.trim(),
       parts: serviceParts.trim() || null,
       labor_notes: serviceLabor.trim() || null,
+      shop_name: serviceShop.trim() || null,
+      technician_name: serviceTechnician.trim() || null,
+      invoice_reference: serviceInvoice.trim() || null,
+      total_cost: cost,
     });
     setBusy(false);
     if (error) {
@@ -188,6 +201,10 @@ export default function App() {
     setOdometerMiles("");
     setServiceParts("");
     setServiceLabor("");
+    setServiceShop("");
+    setServiceTechnician("");
+    setServiceInvoice("");
+    setServiceCost("");
     await loadServiceRecords(selectedAsset.id);
     setStatus("Automotive service record saved.");
   }
@@ -341,7 +358,11 @@ export default function App() {
         `${record.service_date} — ${record.service_type}`,
         record.odometer_miles !== null ? `Odometer: ${record.odometer_miles.toLocaleString()} miles` : "",
         record.parts ? `Parts: ${record.parts}` : "",
-        record.labor_notes ? `Technician notes: ${record.labor_notes}` : "",
+        record.shop_name ? `Shop: ${record.shop_name}` : "",
+        record.technician_name ? `Technician: ${record.technician_name}` : "",
+        record.invoice_reference ? `Invoice / work order: ${record.invoice_reference}` : "",
+        record.total_cost !== null ? `Total cost: ${Number(record.total_cost).toFixed(2)}` : "",
+        record.labor_notes ? `Work notes: ${record.labor_notes}` : "",
         "",
       ].filter(Boolean)),
       ordered.length ? "" : "No service records have been added.",
@@ -463,7 +484,11 @@ export default function App() {
                 <TextInput value={odometerMiles} onChangeText={setOdometerMiles} placeholder="Odometer mileage (optional)" placeholderTextColor={MUTED} keyboardType="number-pad" style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
                 <TextInput value={serviceType} onChangeText={setServiceType} placeholder="Service type (e.g. oil change, brakes)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
                 <TextInput value={serviceParts} onChangeText={setServiceParts} placeholder="Parts used (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
-                <TextInput value={serviceLabor} onChangeText={setServiceLabor} placeholder="Labor / technician notes (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11, minHeight: 60, textAlignVertical: "top" }} />
+                <TextInput value={serviceShop} onChangeText={setServiceShop} placeholder="Repair shop / service provider (optional)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceTechnician} onChangeText={setServiceTechnician} placeholder="Technician name (optional)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceInvoice} onChangeText={setServiceInvoice} placeholder="Invoice / work-order number (optional)" placeholderTextColor={MUTED} style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceCost} onChangeText={setServiceCost} placeholder="Total cost in USD (optional)" placeholderTextColor={MUTED} keyboardType="decimal-pad" style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11 }} />
+                <TextInput value={serviceLabor} onChangeText={setServiceLabor} placeholder="Work / technician notes (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11, minHeight: 60, textAlignVertical: "top" }} />
                 <Action title={busy ? "Saving…" : "Save service record"} onPress={saveServiceRecord} disabled={busy} />
                 <Text style={{ color: MUTED, fontWeight: "700" }}>{serviceRecords.length} service record(s)</Text>
                 <Action title="Share vehicle service history" onPress={shareServiceHistory} secondary disabled={busy} />
@@ -472,7 +497,11 @@ export default function App() {
                     <Text style={{ color: GOLD, fontWeight: "800" }}>{record.service_date} · {record.service_type}</Text>
                     {record.odometer_miles !== null && <Text style={{ color: "white", fontSize: 12 }}>{record.odometer_miles.toLocaleString()} miles</Text>}
                     {!!record.parts && <Text style={{ color: MUTED, fontSize: 12 }}>Parts: {record.parts}</Text>}
-                    {!!record.labor_notes && <Text style={{ color: MUTED, fontSize: 12 }}>Technician notes: {record.labor_notes}</Text>}
+                    {!!record.shop_name && <Text style={{ color: MUTED, fontSize: 12 }}>Shop: {record.shop_name}</Text>}
+                    {!!record.technician_name && <Text style={{ color: MUTED, fontSize: 12 }}>Technician: {record.technician_name}</Text>}
+                    {!!record.invoice_reference && <Text style={{ color: MUTED, fontSize: 12 }}>Invoice / work order: {record.invoice_reference}</Text>}
+                    {record.total_cost !== null && <Text style={{ color: MUTED, fontSize: 12 }}>Total cost: ${Number(record.total_cost).toFixed(2)}</Text>}
+                    {!!record.labor_notes && <Text style={{ color: MUTED, fontSize: 12 }}>Work notes: {record.labor_notes}</Text>}
                   </View>
                 ))}
               </View>
