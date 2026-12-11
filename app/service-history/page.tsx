@@ -106,7 +106,7 @@ export default function ServiceHistoryPage() {
           <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12, marginBottom: 18 }}>
             <div style={panel}><div className="muted" style={{ color: "#aab7d2", fontSize: 11 }}>SERVICE RECORDS</div><strong style={{ fontSize: 28 }}>{records.length}</strong></div>
             <div style={panel}><div className="muted" style={{ color: "#aab7d2", fontSize: 11 }}>RECORDED SPEND</div><strong style={{ fontSize: 28 }}>${totalSpend.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
-            <div style={panel}><div className="muted" style={{ color: "#aab7d2", fontSize: 11 }}>LATEST RECORDED ODOMETER</div><strong style={{ fontSize: 28 }}>{latestOdometer === undefined ? "—" : latestOdometer.toLocaleString()}</strong><span className="muted" style={{ color: "#aab7d2", fontSize: 12 }}> miles</span></div>
+            <div style={panel}><div className="muted" style={{ color: "#aab7d2", fontSize: 11 }}>LATEST RECORDED ODOMETER</div><strong style={{ fontSize: 28 }}>{latestOdometer == null ? "—" : latestOdometer.toLocaleString()}</strong><span className="muted" style={{ color: "#aab7d2", fontSize: 12 }}> miles</span></div>
           </section>
           <p role="status" className="no-print" style={{ color: "#d6b45c" }}>{busy ? "Loading service history…" : status}</p>
           <section style={{ display: "grid", gap: 12 }}>
