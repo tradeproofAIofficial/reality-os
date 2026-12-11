@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, Image, Linking, Pressable, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, Image, Linking, Pressable, SafeAreaView, ScrollView, Share,
   Text, TextInput, View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -329,6 +329,32 @@ export default function App() {
     }
   }
 
+  async function shareServiceHistory() {
+    if (!selectedAsset || selectedAsset.asset_type !== "vehicle") return;
+    const ordered = [...serviceRecords].sort((a, b) => b.service_date.localeCompare(a.service_date));
+    const lines = [
+      "REALITY OS — VEHICLE SERVICE HISTORY",
+      selectedAsset.name,
+      `Report prepared: ${new Date().toLocaleString()}`,
+      "",
+      ...ordered.flatMap((record) => [
+        `${record.service_date} — ${record.service_type}`,
+        record.odometer_miles !== null ? `Odometer: ${record.odometer_miles.toLocaleString()} miles` : "",
+        record.parts ? `Parts: ${record.parts}` : "",
+        record.labor_notes ? `Technician notes: ${record.labor_notes}` : "",
+        "",
+      ].filter(Boolean)),
+      ordered.length ? "" : "No service records have been added.",
+      "Record status: Entries are owner-submitted records unless separately identified as professionally verified.",
+      "This report is a record summary, not a mechanical inspection, safety certification, or warranty.",
+    ];
+    try {
+      await Share.share({ title: `${selectedAsset.name} service history`, message: lines.join("\\n") });
+    } catch {
+      setStatus("The service history could not be shared on this device.");
+    }
+  }
+
   async function deleteAccount() {
     const client = supabase;
     if (!client || !userId) return;
@@ -440,6 +466,7 @@ export default function App() {
                 <TextInput value={serviceLabor} onChangeText={setServiceLabor} placeholder="Labor / technician notes (optional)" placeholderTextColor={MUTED} multiline style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 11, minHeight: 60, textAlignVertical: "top" }} />
                 <Action title={busy ? "Saving…" : "Save service record"} onPress={saveServiceRecord} disabled={busy} />
                 <Text style={{ color: MUTED, fontWeight: "700" }}>{serviceRecords.length} service record(s)</Text>
+                <Action title="Share vehicle service history" onPress={shareServiceHistory} secondary disabled={busy} />
                 {serviceRecords.map((record) => (
                   <View key={record.id} style={{ borderTopWidth: 1, borderTopColor: "#344866", paddingTop: 10, gap: 4 }}>
                     <Text style={{ color: GOLD, fontWeight: "800" }}>{record.service_date} · {record.service_type}</Text>
