@@ -162,6 +162,10 @@ export default function App() {
   async function saveObservation(files: ImagePicker.ImagePickerAsset[]) {
     if (!supabase || !userId || !selectedAsset) return;
     const maxFileBytes = 50 * 1024 * 1024;
+    if (files.length > 10) {
+      setStatus("Choose no more than 10 files in one observation.");
+      return;
+    }
     if (files.some((file) => typeof file.fileSize === "number" && file.fileSize > maxFileBytes)) {
       setStatus("One or more files exceed the 50 MB per-file limit. Choose smaller files and try again.");
       return;
@@ -180,6 +184,9 @@ export default function App() {
       try {
         const response = await fetch(file.uri);
         const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > maxFileBytes) {
+          throw new Error("A selected file exceeds the 50 MB limit. The incomplete observation was removed; please choose a smaller file.");
+        }
         const bytes = new Uint8Array(buffer);
         const mime = file.mimeType || (file.type === "video" ? "video/mp4" : "image/jpeg");
         const original = file.fileName || `evidence-${Date.now()}${file.type === "video" ? ".mp4" : ".jpg"}`;
