@@ -96,6 +96,24 @@ export default function ShopTeamPage() {
     setBusy(false);
   }
 
+  async function setMemberActive(member: TeamRow, active: boolean) {
+    if (!supabase || !member.member_id) return;
+    const action = active ? "reactivating" : "deactivating";
+    if (!window.confirm(`Are you sure you want to ${action} ${member.member_email}?`)) return;
+    setBusy(true); setStatus(`${active ? "Reactivating" : "Deactivating"} employee access…`);
+    const { error } = await supabase.rpc("set_repair_shop_member_active", {
+      p_member_id: member.member_id, p_active: active
+    });
+    if (error) setStatus(error.message);
+    else {
+      setStatus(active
+        ? "Employee reactivated. Their shop membership is active again; vehicle access still depends on owner authorization."
+        : "Employee deactivated. Their inherited shop vehicle access is now blocked.");
+      await loadTeam();
+    }
+    setBusy(false);
+  }
+
   async function redeemInvitation() {
     if (!supabase || !redeemCode.trim()) return;
     setBusy(true); setStatus("Validating employee invitation…");
@@ -136,10 +154,23 @@ export default function ShopTeamPage() {
         </section> : <section style={{ ...panel, marginBottom: 16 }}>
           <div style={{ color: "#d6b45c", fontSize: 12, fontWeight: 700 }}>ACTIVE SHOP WORKSPACE</div>
           <h2 style={{ fontSize: 28, margin: "8px 0" }}>{first?.workspace_name}</h2>
-          <p style={{ color: "#aab7d2" }}>{uniqueMembers.length} active team member{uniqueMembers.length === 1 ? "" : "s"} currently listed.</p>
+          <p style={{ color: "#aab7d2" }}>{uniqueMembers.filter((member) => member.member_active).length} active of {uniqueMembers.length} team member{uniqueMembers.length === 1 ? "" : "s"}.</p>
           <h3>Employee roster</h3>
-          {uniqueMembers.map((member) => <div key={member.member_id} style={{ borderTop: "1px solid #263b62", padding: "12px 0", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <span>{member.member_email}</span><strong style={{ color: "#d6b45c", textTransform: "capitalize" }}>{member.member_role}</strong>
+          {uniqueMembers.map((member) => <div key={member.member_id} style={{ borderTop: "1px solid #263b62", padding: "12px 0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <div>{member.member_email}</div>
+              <div style={{ color: member.member_active ? "#8fd3a8" : "#e7a1a1", fontSize: 12, marginTop: 4 }}>
+                {member.member_active ? "Active" : "Deactivated"}
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <strong style={{ color: "#d6b45c", textTransform: "capitalize" }}>{member.member_role}</strong>
+              {canManage && member.member_role !== "owner" && member.member_user_id !== userId ? <button
+                disabled={busy || (!member.member_active && member.member_role === "admin" && !team.some((row) => row.member_user_id === userId && row.member_role === "owner"))}
+                style={{ ...button, padding: "8px 11px", background: member.member_active ? "#592f3c" : "#1c513d", color: "#fff" }}
+                onClick={() => setMemberActive(member, !member.member_active)}
+              >{member.member_active ? "Deactivate" : "Reactivate"}</button> : null}
+            </div>
           </div>)}
         </section>}
 
