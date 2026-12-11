@@ -329,3 +329,22 @@ footer {
   .graph-link { flex-wrap: wrap; }
   .graph-link-actions { width: 100%; }
 }
+
+/* AI-assisted relationship discovery */
+.relationship-discovery { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px 18px; margin: 22px 0; padding: 18px; border: 1px solid rgba(201,169,110,.24); border-radius: 13px; background: linear-gradient(120deg, rgba(23,43,69,.72), rgba(8,15,26,.72)); }
+.relationship-discovery h3 { margin: 6px 0; color: #ead8b5; font-family: Georgia, serif; font-size: 19px; font-weight: 500; }
+.relationship-discovery p { margin: 0; font-size: 12px; }
+.relationship-discovery > button { white-space: nowrap; }
+.suggestion-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 4px; }
+.suggestion-card { padding: 14px; border: 1px solid rgba(139,164,199,.18); border-radius: 10px; background: rgba(4,10,18,.48); }
+.suggestion-route { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.suggestion-route strong { color: #e8d7b5; font-size: 12px; }
+.suggestion-route span { padding: 4px 7px; border: 1px solid rgba(77,143,240,.25); border-radius: 5px; color: #9ec3f5; font-size: 9px; text-transform: capitalize; }
+.suggestion-card p { margin: 10px 0; line-height: 1.6; }
+.suggestion-card small { display: block; margin-bottom: 12px; }
+.suggestion-card button { min-height: 34px; padding: 8px 11px; font-size: 10px; }
+@media (max-width: 640px) {
+  .relationship-discovery { grid-template-columns: 1fr; }
+  .relationship-discovery > button { width: 100%; }
+  .suggestion-list { grid-template-columns: 1fr; }
+}
