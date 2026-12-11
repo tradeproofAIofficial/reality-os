@@ -154,13 +154,18 @@ export default function App() {
     }
     const result = camera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true, quality: 0.85 });
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true, selectionLimit: 10, quality: 0.85 });
     if (result.canceled || !result.assets.length) return;
     await saveObservation(result.assets);
   }
 
   async function saveObservation(files: ImagePicker.ImagePickerAsset[]) {
     if (!supabase || !userId || !selectedAsset) return;
+    const maxFileBytes = 50 * 1024 * 1024;
+    if (files.some((file) => typeof file.fileSize === "number" && file.fileSize > maxFileBytes)) {
+      setStatus("One or more files exceed the 50 MB per-file limit. Choose smaller files and try again.");
+      return;
+    }
     setBusy(true);
     setStatus("Saving observation…");
     const { data: observation, error: observationError } = await supabase.from("observations")
