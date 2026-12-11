@@ -4,6 +4,7 @@ import { ChangeEvent, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 type Asset = { id: string; name: string; asset_type: string; created_at: string };
+type RealityLink = { id: string; owner_id: string; from_asset_id: string; to_asset_id: string; relationship_type: string; notes: string | null; created_at: string };
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; signedUrl?: string };
 type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
@@ -20,6 +21,10 @@ export default function Home() {
   const [email, setEmail] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [realityLinks, setRealityLinks] = useState<RealityLink[]>([]);
+  const [linkTarget, setLinkTarget] = useState("");
+  const [linkType, setLinkType] = useState("related_to");
+  const [linkNotes, setLinkNotes] = useState("");
   const [assetName, setAssetName] = useState("");
   const [assetType, setAssetType] = useState("object");
   const [selectedAsset, setSelectedAsset] = useState("");
@@ -62,6 +67,24 @@ export default function Home() {
   }, [userId, selectedAsset]);
 
   useEffect(() => {
+    if (!supabase || !userId || !selectedAsset) { setRealityLinks([]); return; }
+    let cancelled = false;
+    supabase.from("reality_links")
+      .select("id,owner_id,from_asset_id,to_asset_id,relationship_type,notes,created_at")
+      .eq("owner_id", userId)
+      .or(`from_asset_id.eq.${selectedAsset},to_asset_id.eq.${selectedAsset}`)
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setRealityLinks([]);
+          if (error.code !== "42P01" && !error.message.toLowerCase().includes("reality_links")) setStatus(error.message);
+        } else setRealityLinks((data ?? []) as RealityLink[]);
+      });
+    return () => { cancelled = true; };
+  }, [userId, selectedAsset]);
+
+  useEffect(() => {
     if (!supabase || !userId || !selectedAsset) { setObservations([]); setEvidence([]); return; }
     let cancelled = false;
     async function loadHistory() {
@@ -96,6 +119,35 @@ export default function Home() {
     loadHistory();
     return () => { cancelled = true; };
   }, [userId, selectedAsset, historyRefresh]);
+
+  async function createRealityLink() {
+    if (!supabase || !userId || !selectedAsset) return;
+    if (!linkTarget || linkTarget === selectedAsset) return setStatus("Choose a different passport to connect.");
+    setBusy(true);
+    const { data, error } = await supabase.from("reality_links").insert({
+      owner_id: userId, from_asset_id: selectedAsset, to_asset_id: linkTarget,
+      relationship_type: linkType, notes: linkNotes.trim() || null
+    }).select("id,owner_id,from_asset_id,to_asset_id,relationship_type,notes,created_at").single();
+    if (error) setStatus(error.message.includes("duplicate") ? "That relationship already exists." : error.message);
+    else {
+      setRealityLinks((current) => [data as RealityLink, ...current]);
+      setLinkNotes("");
+      setStatus("Passports connected in your private Reality Graph.");
+    }
+    setBusy(false);
+  }
+
+  async function deleteRealityLink(id: string) {
+    if (!supabase) return;
+    setBusy(true);
+    const { error } = await supabase.from("reality_links").delete().eq("id", id).eq("owner_id", userId);
+    if (error) setStatus(error.message);
+    else {
+      setRealityLinks((current) => current.filter((link) => link.id !== id));
+      setStatus("Relationship removed from your Reality Graph.");
+    }
+    setBusy(false);
+  }
 
   async function saveComparison() {
     if (!supabase || !userId || !selectedAsset) return;
@@ -455,6 +507,36 @@ export default function Home() {
                 {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_type}</option>)}
               </select>
             </>}
+          </section>
+          <section className="panel reality-graph-panel">
+            <div className="section-heading"><span className="eyebrow">CONNECTED CONTEXT</span><h2>Reality Graph</h2><p>Connect this passport to other things in your private workspace. These links describe relationships; they do not independently verify them.</p></div>
+            {assets.length < 2 ? <p>Create at least two Reality Passports to start connecting your world.</p> : <>
+              <label htmlFor="graph-target">Connect this passport to</label>
+              <select id="graph-target" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
+                <option value="">Choose another passport</option>
+                {assets.filter((asset) => asset.id !== selectedAsset).map((asset) => <option key={asset.id} value={asset.id}>{asset.name} · {asset.asset_type}</option>)}
+              </select>
+              <label htmlFor="graph-type">Relationship</label>
+              <select id="graph-type" value={linkType} onChange={(e) => setLinkType(e.target.value)}>
+                <option value="related_to">Related to</option><option value="contains">Contains</option><option value="part_of">Part of</option><option value="located_at">Located at</option><option value="installed_in">Installed in</option><option value="connected_to">Connected to</option><option value="maintained_by">Maintained by</option>
+              </select>
+              <label htmlFor="graph-notes">Context (optional)</label>
+              <input id="graph-notes" value={linkNotes} onChange={(e) => setLinkNotes(e.target.value)} placeholder="Why are these two passports connected?" />
+              <button onClick={createRealityLink} disabled={busy || !linkTarget}>Add relationship</button>
+            </>}
+            <div className="graph-links">
+              <h3>Connections for {assets.find((asset) => asset.id === selectedAsset)?.name || "this passport"}</h3>
+              {realityLinks.length === 0 ? <p>No connections recorded yet.</p> : realityLinks.map((link) => {
+                const outgoing = link.from_asset_id === selectedAsset;
+                const otherId = outgoing ? link.to_asset_id : link.from_asset_id;
+                const other = assets.find((asset) => asset.id === otherId);
+                return <article className="graph-link" key={link.id}>
+                  <div><strong>{other?.name || "Passport"}</strong><span>{link.relationship_type.replaceAll("_", " ")}</span>{link.notes ? <p>{link.notes}</p> : null}</div>
+                  <button type="button" onClick={() => deleteRealityLink(link.id)} disabled={busy}>Remove</button>
+                </article>;
+              })}
+            </div>
+            <small>Private to your account. Both passports must belong to you.</small>
           </section>
           <section className="panel capture-panel">
             <div className="section-heading"><span className="eyebrow">ADD TO YOUR RECORD</span><h2>Capture an observation</h2></div>
