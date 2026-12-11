@@ -194,7 +194,8 @@ export default function App() {
   }
 
   async function deleteAccount() {
-    if (!supabase || !userId) return;
+    const client = supabase;
+    if (!client || !userId) return;
     Alert.alert(
       "Request account deletion?",
       "This will submit a formal deletion request for your REALITY OS account. Your account remains active until the request is processed.",
@@ -202,14 +203,14 @@ export default function App() {
         { text: "Cancel", style: "cancel" },
         { text: "Submit request", style: "destructive", onPress: async () => {
           setBusy(true);
-          const { data: userData } = await supabase.auth.getUser();
+          const { data: userData } = await client.auth.getUser();
           const accountEmail = userData.user?.email;
           if (!accountEmail) { setBusy(false); setStatus("We could not verify your account email. Please contact support."); return; }
-          const { error } = await supabase.from("account_deletion_requests").insert({ user_id: userId, email: accountEmail });
+          const { error } = await client.from("account_deletion_requests").insert({ user_id: userId, email: accountEmail });
           setBusy(false);
           if (error) { setStatus(error.message); return; }
           setStatus("Your deletion request has been submitted. Your account remains active until it is processed.");
-          await supabase.auth.signOut();
+          await client.auth.signOut();
         } },
       ],
     );
