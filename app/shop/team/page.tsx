@@ -217,6 +217,22 @@ export default function ShopTeamPage() {
           </div> : null}
         </section> : null}
 
+        {canManage && team.some((row) => row.invite_email) ? <section style={{ ...panel, marginBottom: 16 }}>
+          <h2>Employee invitations</h2>
+          <p style={{ color: "#aab7d2" }}>Invitation codes are only shown once when created. This list tracks redemption and expiration.</p>
+          {Array.from(new Map(team.filter((row) => row.invite_email && row.invite_expires_at).map((row) => [
+            `${row.invite_email}|${row.invite_expires_at}`,
+            { email: row.invite_email!, role: row.invite_role ?? "employee", expires: row.invite_expires_at!, redeemed: row.invite_redeemed_at }
+          ])).values()).map((invite) => {
+            const expired = new Date(invite.expires).getTime() <= Date.now();
+            const state = invite.redeemed ? "Redeemed" : expired ? "Expired" : "Awaiting employee";
+            return <div key={invite.email + invite.expires} style={{ borderTop: "1px solid #263b62", padding: "12px 0", display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <div><strong>{invite.email}</strong><div style={{ color: "#aab7d2", fontSize: 13, marginTop: 4 }}>{invite.role} · Expires {new Date(invite.expires).toLocaleDateString()}</div></div>
+              <strong style={{ color: invite.redeemed ? "#8fd3a8" : expired ? "#e7a1a1" : "#d6b45c", fontSize: 13 }}>{state}</strong>
+            </div>;
+          })}
+        </section> : null}
+
         <section style={panel}>
           <h2>Join a shop with an invitation</h2>
           <p style={{ color: "#aab7d2" }}>Employees: sign in with the email address invited by your shop administrator, then enter the one-time code.</p>
