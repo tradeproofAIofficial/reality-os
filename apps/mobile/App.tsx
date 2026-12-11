@@ -69,6 +69,14 @@ export default function App() {
     else setObservations([]);
   }, [selectedId]);
 
+  async function refreshAll() {
+    setBusy(true);
+    await loadAssets();
+    if (selectedId) await loadObservations(selectedId);
+    setBusy(false);
+    setStatus("Your Reality Passports and latest history are up to date.");
+  }
+
   async function loadAssets() {
     if (!supabase) return;
     const { data, error } = await supabase.from("assets")
@@ -247,7 +255,7 @@ export default function App() {
             <Text style={{ color: GOLD, fontWeight: "900", letterSpacing: 3 }}>REALITY OS</Text>
             <Text style={{ color: "white", fontSize: 26, fontWeight: "900", marginTop: 5 }}>Reality Passports</Text>
           </View>
-          <Pressable onPress={() => supabase?.auth.signOut()}><Text style={{ color: MUTED, fontWeight: "700" }}>Sign out</Text></Pressable>
+          <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}><Pressable onPress={refreshAll} disabled={busy}><Text style={{ color: GOLD, fontWeight: "800" }}>Refresh</Text></Pressable><Pressable onPress={() => supabase?.auth.signOut()}><Text style={{ color: MUTED, fontWeight: "700" }}>Sign out</Text></Pressable></View>
         </View>
 
         <View style={{ backgroundColor: PANEL, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#263954", gap: 12 }}>
