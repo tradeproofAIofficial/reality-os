@@ -8,6 +8,7 @@ type RealityLink = { id: string; owner_id: string; from_asset_id: string; to_ass
 type Observation = { id: string; notes: string | null; server_received_at: string; created_at: string };
 type Evidence = { id: string; observation_id: string; storage_path: string; original_filename: string; mime_type: string; sha256_hex: string | null; byte_size: number | null; signedUrl?: string };
 type ChangeEventRecord = { id: string; earlier_observation_id: string | null; later_observation_id: string | null; change_summary: string; status: string; created_at: string };
+type ProfessionalAttestation = { id: string; verifier_name: string; organization_name: string; credential_type: string; credential_id: string | null; jurisdiction: string | null; inspection_date: string; scope: string; findings: string | null; status: string; submitted_at: string };
 type LocalComparison = { changedPercent: number; meanDifference: number; summary: string };
 type AIAnalysis = { overall_summary: string; findings: { category: string; description: string; direction: string; confidence: number; earlier_evidence: string; later_evidence: string }[]; limitations: string[]; follow_up_needed: boolean };
 
@@ -46,6 +47,15 @@ export default function Home() {
   const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);
   const [aiModel, setAiModel] = useState("");
   const [integrityChecks, setIntegrityChecks] = useState<Record<string, "checking" | "match" | "mismatch" | "error">>({});
+  const [attestations, setAttestations] = useState<ProfessionalAttestation[]>([]);
+  const [verifierName, setVerifierName] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [credentialType, setCredentialType] = useState("Professional license");
+  const [credentialId, setCredentialId] = useState("");
+  const [jurisdiction, setJurisdiction] = useState("");
+  const [inspectionDate, setInspectionDate] = useState("");
+  const [inspectionScope, setInspectionScope] = useState("");
+  const [inspectionFindings, setInspectionFindings] = useState("");
 
   useEffect(() => {
     if (!supabase) return;
@@ -122,6 +132,49 @@ export default function Home() {
     loadHistory();
     return () => { cancelled = true; };
   }, [userId, selectedAsset, historyRefresh]);
+
+  useEffect(() => {
+    if (!supabase || !userId || !selectedAsset) { setAttestations([]); return; }
+    let cancelled = false;
+    supabase.from("professional_attestations")
+      .select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,status,submitted_at")
+      .eq("asset_id", selectedAsset)
+      .order("submitted_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setAttestations([]);
+          if (error.code !== "42P01" && !error.message.toLowerCase().includes("professional_attestations")) setStatus(error.message);
+        } else setAttestations((data ?? []) as ProfessionalAttestation[]);
+      });
+    return () => { cancelled = true; };
+  }, [userId, selectedAsset]);
+
+  async function submitProfessionalAttestation() {
+    if (!supabase || !userId || !selectedAsset) return;
+    if (verifierName.trim().length < 2 || organizationName.trim().length < 2 || inspectionScope.trim().length < 5 || !inspectionDate) {
+      setStatus("Enter the professional's name, organization, inspection date, and scope.");
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await supabase.from("professional_attestations").insert({
+      owner_id: userId, asset_id: selectedAsset,
+      verifier_name: verifierName.trim(), organization_name: organizationName.trim(),
+      credential_type: credentialType, credential_id: credentialId.trim() || null,
+      jurisdiction: jurisdiction.trim() || null, inspection_date: inspectionDate,
+      scope: inspectionScope.trim(), findings: inspectionFindings.trim() || null,
+      status: "submitted"
+    }).select("id,verifier_name,organization_name,credential_type,credential_id,jurisdiction,inspection_date,scope,findings,status,submitted_at").single();
+    if (error) {
+      setStatus(error.message.includes("professional_attestations") ? "Run the new Professional Attestations database migration before submitting." : error.message);
+    } else {
+      setAttestations((current) => [data as ProfessionalAttestation, ...current]);
+      setVerifierName(""); setOrganizationName(""); setCredentialId(""); setJurisdiction("");
+      setInspectionDate(""); setInspectionScope(""); setInspectionFindings("");
+      setStatus("Professional record submitted and labeled pending review. It is not yet independently verified.");
+    }
+    setBusy(false);
+  }
 
   async function createRealityLink() {
     if (!supabase || !userId || !selectedAsset) return;
@@ -683,6 +736,32 @@ export default function Home() {
                 <li><b>Integrity checked:</b> a file matches its saved SHA-256 fingerprint; this does not prove capture time, location, ownership, or authenticity.</li>
                 <li><b>Professionally verified:</b> reserved for independent attestations with an identifiable verifier and supporting credentials. This workflow is not yet enabled.</li>
               </ul>
+            </div>
+          </section>
+          <section className="panel attestation-panel">
+            <div className="section-heading"><span className="eyebrow">INDEPENDENT REVIEW WORKFLOW</span><h2>Submit a professional record</h2><p>Record an inspection or service performed by a named professional. The submission remains pending until an authorized independent reviewer verifies it.</p></div>
+            <div className="attestation-notice"><strong>Important distinction</strong><p>Submitting a professional's details does not prove their identity, license, credentials, or findings. Do not label this record verified unless the independent review process confirms it.</p></div>
+            <div className="attestation-form-grid">
+              <div><label htmlFor="verifier-name">Professional's full name</label><input id="verifier-name" value={verifierName} onChange={(e) => setVerifierName(e.target.value)} placeholder="Name on inspection report" /></div>
+              <div><label htmlFor="organization-name">Company / organization</label><input id="organization-name" value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} placeholder="Business or inspection firm" /></div>
+              <div><label htmlFor="credential-type">Credential type</label><select id="credential-type" value={credentialType} onChange={(e) => setCredentialType(e.target.value)}><option>Professional license</option><option>Trade certification</option><option>Inspection certification</option><option>Engineering credential</option><option>Other credential</option></select></div>
+              <div><label htmlFor="credential-id">License / credential number</label><input id="credential-id" value={credentialId} onChange={(e) => setCredentialId(e.target.value)} placeholder="If shown on the report" /></div>
+              <div><label htmlFor="credential-jurisdiction">Issuing state / jurisdiction</label><input id="credential-jurisdiction" value={jurisdiction} onChange={(e) => setJurisdiction(e.target.value)} placeholder="State, country, or issuing body" /></div>
+              <div><label htmlFor="inspection-date">Inspection date</label><input id="inspection-date" type="date" value={inspectionDate} onChange={(e) => setInspectionDate(e.target.value)} /></div>
+            </div>
+            <label htmlFor="inspection-scope">Work / inspection scope</label><textarea id="inspection-scope" value={inspectionScope} onChange={(e) => setInspectionScope(e.target.value)} placeholder="What was inspected, tested, repaired, or assessed?" />
+            <label htmlFor="inspection-findings">Findings or report summary (optional)</label><textarea id="inspection-findings" value={inspectionFindings} onChange={(e) => setInspectionFindings(e.target.value)} placeholder="Summarize the professional's written findings. Avoid adding claims not present in the report." />
+            <button type="button" onClick={submitProfessionalAttestation} disabled={busy || !selectedAsset}>Submit for independent review</button>
+            <div className="attestation-records"><h3>Submitted professional records · {attestations.length}</h3>
+              {attestations.length === 0 ? <p>No professional records submitted for this passport.</p> : attestations.map((record) => <article className="attestation-record" key={record.id}>
+                <div><strong>{record.verifier_name}</strong><span>{record.organization_name}</span></div>
+                <span className="attestation-pending">{record.status === "submitted" ? "PENDING REVIEW" : record.status.replaceAll("_", " ").toUpperCase()}</span>
+                <small>{record.credential_type}{record.credential_id ? ` · ${record.credential_id}` : ""}{record.jurisdiction ? ` · ${record.jurisdiction}` : ""}</small>
+                <small>Inspection date: {new Date(record.inspection_date + "T00:00:00").toLocaleDateString()}</small>
+                <p>{record.scope}</p>
+                {record.findings ? <p>{record.findings}</p> : null}
+                <small>Submitted {new Date(record.submitted_at).toLocaleString()} · Not independently verified</small>
+              </article>)}
             </div>
           </section>
           <section className="panel capture-panel">
