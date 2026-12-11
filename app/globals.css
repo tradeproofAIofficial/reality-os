@@ -377,3 +377,20 @@ footer {
 .trust-rules ul { display:grid; gap:7px; margin:11px 0 0; padding-left:18px; color:#aebed1; font-size:11px; line-height:1.6; }
 .trust-rules li b { color:#e0c894; }
 @media (max-width:640px) { .trust-summary-grid { grid-template-columns:1fr; } }
+
+/* Professional attestation submission */
+.attestation-panel { border-color:rgba(201,169,110,.26); }
+.attestation-notice { margin:14px 0 18px; padding:13px 15px; border:1px solid rgba(201,169,110,.25); border-radius:10px; background:rgba(42,34,22,.28); }
+.attestation-notice strong { color:#e7cf9f; font-size:12px; }
+.attestation-notice p { margin:6px 0 0; color:#aebbd0; font-size:11px; line-height:1.6; }
+.attestation-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:12px 0; }
+.attestation-form-grid > div { min-width:0; }
+.attestation-records { margin-top:22px; padding-top:16px; border-top:1px solid rgba(139,164,199,.18); }
+.attestation-records h3 { color:#e3d1ad; font-size:14px; }
+.attestation-record { display:grid; gap:6px; margin-top:11px; padding:14px; border:1px solid rgba(139,164,199,.18); border-radius:10px; background:rgba(7,16,29,.5); }
+.attestation-record > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+.attestation-record > div strong { color:#e6edf7; font-size:13px; }
+.attestation-record > div span,.attestation-record p { color:#aebed1; font-size:11px; }
+.attestation-record small { color:#8396ae; font-size:10px; line-height:1.5; overflow-wrap:anywhere; }
+.attestation-pending { width:max-content; padding:4px 7px; border:1px solid rgba(201,169,110,.35); border-radius:5px; color:#e6cb96; font-size:9px; font-weight:800; letter-spacing:.07em; }
+@media (max-width:640px) { .attestation-form-grid { grid-template-columns:1fr; } }
