@@ -144,7 +144,7 @@ export default function ShopTeamPage() {
 
   return <main style={{ minHeight: "100vh", background: "#070d1c", color: "#edf2ff", padding: "30px 18px 70px", fontFamily: "Arial,sans-serif" }}>
     <div style={{ maxWidth: 850, margin: "0 auto" }}>
-      <Link href="/shop" style={{ color: "#d6b45c", textDecoration: "none" }}>← Repair Shop Portal</Link>
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}><Link href="/shop" style={{ color: "#d6b45c", textDecoration: "none" }}>← Repair Shop Portal</Link><Link href="/shop/pilot" style={{ color: "#d6b45c", textDecoration: "none" }}>Revline Pilot Guide →</Link></div>
       <header style={{ margin: "28px 0" }}>
         <div style={{ color: "#d6b45c", letterSpacing: ".18em", fontSize: 11, fontWeight: 700 }}>REALITY OS × REVLINE</div>
         <h1 style={{ fontSize: "clamp(30px,5vw,44px)", margin: "10px 0" }}>Shop Team Workspace</h1>
