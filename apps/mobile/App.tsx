@@ -166,7 +166,7 @@ export default function App() {
       setStatus("Enter a valid whole-number odometer reading.");
       return;
     }
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(serviceDate)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) {
       setStatus("Enter the service date as YYYY-MM-DD.");
       return;
     }
