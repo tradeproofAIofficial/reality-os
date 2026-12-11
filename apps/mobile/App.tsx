@@ -40,6 +40,7 @@ export default function App() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
+  const [passportSearch, setPassportSearch] = useState("");
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newType, setNewType] = useState<AssetType>("vehicle");
@@ -49,6 +50,12 @@ export default function App() {
   const [codeSent, setCodeSent] = useState(false);
 
   const selectedAsset = useMemo(() => assets.find((a) => a.id === selectedId) ?? null, [assets, selectedId]);
+  const filteredAssets = useMemo(() => {
+    const query = passportSearch.trim().toLowerCase();
+    if (!query) return assets;
+    return assets.filter((asset) => [asset.name, asset.asset_type, asset.description ?? ""]
+      .some((value) => value.toLowerCase().includes(query)));
+  }, [assets, passportSearch]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -304,8 +311,10 @@ export default function App() {
 
         <View style={{ gap: 10 }}>
           <Text style={{ color: "white", fontSize: 18, fontWeight: "800" }}>Your Passports ({assets.length})</Text>
+          {assets.length > 0 && <TextInput value={passportSearch} onChangeText={setPassportSearch} placeholder="Search name, type, or description" placeholderTextColor={MUTED} autoCapitalize="none" returnKeyType="search" style={{ color: "white", borderColor: "#344866", borderWidth: 1, borderRadius: 10, padding: 12 }} />}
           {assets.length === 0 && <Text style={{ color: MUTED }}>Your passports will appear here after you create one.</Text>}
-          {assets.map((asset) => (
+          {assets.length > 0 && filteredAssets.length === 0 && <Text style={{ color: MUTED }}>No passports match that search.</Text>}
+          {filteredAssets.map((asset) => (
             <Pressable key={asset.id} onPress={() => setSelectedId(asset.id)} style={{ backgroundColor: selectedId === asset.id ? "#1C2C44" : PANEL, borderWidth: 1, borderColor: selectedId === asset.id ? GOLD : "#263954", borderRadius: 13, padding: 14 }}>
               <Text style={{ color: "white", fontWeight: "800", fontSize: 16 }}>{asset.name}</Text>
               <Text style={{ color: MUTED, marginTop: 4, textTransform: "capitalize" }}>{asset.asset_type} · Added {new Date(asset.created_at).toLocaleDateString()}</Text>
