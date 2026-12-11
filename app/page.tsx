@@ -667,6 +667,24 @@ export default function Home() {
             </div>
             <small>Private to your account. Both passports must belong to you.</small>
           </section>
+          <section className="panel trust-center-panel">
+            <div className="section-heading"><span className="eyebrow">RECORD PROVENANCE</span><h2>Trust &amp; Verification Center</h2><p>See where each part of this passport's history came from. Different evidence types are kept separate.</p></div>
+            <div className="trust-summary-grid">
+              <article className="trust-summary owner-source"><span className="trust-icon">01</span><div><strong>{observations.length}</strong><b>Owner-submitted observations</b><small>Notes and media submitted through this account. Submission does not independently verify the claims.</small></div></article>
+              <article className="trust-summary ai-source"><span className="trust-icon">02</span><div><strong>{changeEvents.filter((event) => event.status === "ai_visual_analysis").length}</strong><b>AI-generated visual reports</b><small>Machine-generated findings. AI output is an aid for review, not a professional inspection.</small></div></article>
+              <article className="trust-summary documented-source"><span className="trust-icon">03</span><div><strong>{changeEvents.filter((event) => event.status === "user_confirmed").length}</strong><b>User-documented comparisons</b><small>Change descriptions entered and saved by the account holder.</small></div></article>
+              <article className="trust-summary professional-source"><span className="trust-icon">04</span><div><strong>0</strong><b>Independent professional attestations</b><small>No licensed or independent professional verification is currently recorded in this prototype.</small></div></article>
+            </div>
+            <div className="trust-rules">
+              <strong>How to interpret this passport</strong>
+              <ul>
+                <li><b>Submitted:</b> information provided by the account holder.</li>
+                <li><b>AI-generated:</b> model output that may be incomplete or incorrect.</li>
+                <li><b>Integrity checked:</b> a file matches its saved SHA-256 fingerprint; this does not prove capture time, location, ownership, or authenticity.</li>
+                <li><b>Professionally verified:</b> reserved for independent attestations with an identifiable verifier and supporting credentials. This workflow is not yet enabled.</li>
+              </ul>
+            </div>
+          </section>
           <section className="panel capture-panel">
             <div className="section-heading"><span className="eyebrow">ADD TO YOUR RECORD</span><h2>Capture an observation</h2></div>
             <p>Add photos, video, and notes. Each upload receives a SHA-256 file digest and a server receipt timestamp.</p>
