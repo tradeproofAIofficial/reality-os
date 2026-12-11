@@ -184,7 +184,7 @@ export default function RepairShopPortal() {
   return (
     <main style={{ minHeight: "100vh", background: "#070d1c", color: "#edf2ff", padding: "32px 18px 72px", fontFamily: "Arial, sans-serif" }}>
       <div style={{ maxWidth: 900, margin: "0 auto" }}>
-        <a href="/" style={{ color: "#d6b45c", textDecoration: "none" }}>← REALITY OS</a>
+        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}><a href="/" style={{ color: "#d6b45c", textDecoration: "none" }}>← REALITY OS</a><a href="/service-history" style={{ color: "#d6b45c", textDecoration: "none" }}>Vehicle Service History →</a></div>
         <header style={{ margin: "28px 0" }}>
           <div style={{ color: "#d6b45c", letterSpacing: ".18em", fontSize: 11, fontWeight: 700 }}>REALITY OS · SERVICE NETWORK</div>
           <h1 style={{ fontSize: "clamp(30px,5vw,44px)", margin: "10px 0" }}>Repair Shop Portal</h1>
