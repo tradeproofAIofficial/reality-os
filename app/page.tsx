@@ -25,6 +25,8 @@ export default function Home() {
   const [linkTarget, setLinkTarget] = useState("");
   const [linkType, setLinkType] = useState("related_to");
   const [linkNotes, setLinkNotes] = useState("");
+  const [relationshipSuggestions, setRelationshipSuggestions] = useState<{ from_asset_id: string; to_asset_id: string; relationship_type: string; reason: string; confidence: number }[]>([]);
+  const [suggestionsBusy, setSuggestionsBusy] = useState(false);
   const [assetName, setAssetName] = useState("");
   const [assetType, setAssetType] = useState("object");
   const [selectedAsset, setSelectedAsset] = useState("");
@@ -147,6 +149,40 @@ export default function Home() {
       setStatus("Relationship removed from your Reality Graph.");
     }
     setBusy(false);
+  }
+
+  async function discoverRelationships() {
+    if (!supabase || !selectedAsset) return;
+    setSuggestionsBusy(true);
+    setRelationshipSuggestions([]);
+    setStatus("AI is reviewing your passport names, types, and observation notes for possible connections...");
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your sign-in session expired. Sign in again.");
+      const response = await fetch("/api/relationship-suggestions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ selectedAssetId: selectedAsset })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "AI relationship discovery failed.");
+      setRelationshipSuggestions(payload.suggestions || []);
+      setStatus(payload.suggestions?.length ? "AI found possible relationships. Review each reason before adding anything." : "AI did not find a strong enough basis for a new relationship. You can still add links manually.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "AI relationship discovery failed. Try again.");
+    } finally {
+      setSuggestionsBusy(false);
+    }
+  }
+
+  function reviewRelationshipSuggestion(suggestion: { from_asset_id: string; to_asset_id: string; relationship_type: string }) {
+    const otherId = suggestion.from_asset_id === selectedAsset ? suggestion.to_asset_id : suggestion.from_asset_id;
+    setLinkTarget(otherId);
+    setLinkType(suggestion.relationship_type);
+    setLinkNotes("AI-suggested relationship — please verify: ");
+    document.getElementById("graph-target")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setStatus("Suggestion loaded into the relationship form. Verify the details, add context if needed, then tap Add relationship.");
   }
 
   const graphNeighbors = realityLinks.map((link) => {
@@ -520,6 +556,22 @@ export default function Home() {
           </section>
           <section className="panel reality-graph-panel">
             <div className="section-heading"><span className="eyebrow">CONNECTED CONTEXT</span><h2>Reality Graph</h2><p>Connect this passport to other things in your private workspace. These links describe relationships; they do not independently verify them.</p></div>
+            {assets.length >= 2 ? <div className="relationship-discovery">
+              <div><span className="eyebrow">AI-ASSISTED DISCOVERY</span><h3>Find possible connections</h3><p>AI reviews passport names, types, and your submitted observation notes. Nothing is linked automatically.</p></div>
+              <button type="button" onClick={discoverRelationships} disabled={suggestionsBusy || busy}>{suggestionsBusy ? "Reviewing passports..." : "Discover relationships with AI"}</button>
+              {relationshipSuggestions.length > 0 ? <div className="suggestion-list">
+                {relationshipSuggestions.map((suggestion, index) => {
+                  const from = assets.find((asset) => asset.id === suggestion.from_asset_id);
+                  const to = assets.find((asset) => asset.id === suggestion.to_asset_id);
+                  return <article className="suggestion-card" key={`${suggestion.from_asset_id}-${suggestion.to_asset_id}-${suggestion.relationship_type}-${index}`}>
+                    <div className="suggestion-route"><strong>{from?.name || "Passport"}</strong><span>{suggestion.relationship_type.replaceAll("_", " ")}</span><strong>{to?.name || "Passport"}</strong></div>
+                    <p>{suggestion.reason}</p>
+                    <small>AI relevance estimate: {Math.round(suggestion.confidence * 100)}% · Not independently verified</small>
+                    <button type="button" onClick={() => reviewRelationshipSuggestion(suggestion)}>Review suggestion</button>
+                  </article>;
+                })}
+              </div> : null}
+            </div> : null}
             {assets.length < 2 ? <p>Create at least two Reality Passports to start connecting your world.</p> : <>
               <label htmlFor="graph-target">Connect this passport to</label>
               <select id="graph-target" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
