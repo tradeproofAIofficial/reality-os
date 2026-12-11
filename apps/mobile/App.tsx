@@ -156,10 +156,10 @@ export default function App() {
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85 })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true, selectionLimit: 10, quality: 0.85 });
     if (result.canceled || !result.assets.length) return;
-    await saveObservation(result.assets);
+    await saveObservation(result.assets, camera);
   }
 
-  async function saveObservation(files: ImagePicker.ImagePickerAsset[]) {
+  async function saveObservation(files: ImagePicker.ImagePickerAsset[], capturedWithCamera: boolean) {
     if (!supabase || !userId || !selectedAsset) return;
     const maxFileBytes = 50 * 1024 * 1024;
     if (files.length > 10) {
@@ -175,7 +175,7 @@ export default function App() {
     const { data: observation, error: observationError } = await supabase.from("observations")
       .insert({
         asset_id: selectedAsset.id, owner_id: userId, notes: notes.trim() || null,
-        capture_method: files.some((f) => f.type === "video") ? "video" : "camera",
+        capture_method: files.some((f) => f.type === "video") ? "video" : capturedWithCamera ? "camera" : "upload",
       }).select("id").single();
     if (observationError) { setBusy(false); setStatus(observationError.message); return; }
 
