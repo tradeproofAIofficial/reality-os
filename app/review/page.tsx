@@ -69,6 +69,11 @@ export default function ProfessionalReviewPage() {
 
   async function decide(record: ReviewRecord, nextStatus: string) {
     if (!supabase || !userId) return;
+    const rationale = (notes[record.id] || "").trim();
+    if (["verified", "rejected", "revoked"].includes(nextStatus) && rationale.length < 20) {
+      setStatus("For a final decision, enter at least 20 characters explaining the evidence reviewed, limitations, and rationale.");
+      return;
+    }
     setBusyId(record.id); setStatus("Saving review decision…");
     const { error } = await supabase.rpc("review_professional_attestation", {
       p_attestation_id: record.id, p_new_status: nextStatus, p_reviewer_notes: notes[record.id] || null
@@ -107,19 +112,19 @@ export default function ProfessionalReviewPage() {
             <p><strong>Scope:</strong> {record.scope}</p>
             {record.findings ? <p><strong>Submitted findings:</strong> {record.findings}</p> : null}
             {record.signedDocumentUrl ? <p><a href={record.signedDocumentUrl} target="_blank" rel="noreferrer" style={{ color: "#d6b45c" }}>Open supporting report ↗</a></p> : <p style={{ color: "#aab7d2" }}>No supporting document attached.</p>}
-            <label htmlFor={`review-notes-${record.id}`}>Reviewer notes (record evidence reviewed, limitations, and rationale)</label>
+            <label htmlFor={`review-notes-${record.id}`}>Reviewer rationale (required for verify, reject, or revoke; minimum 20 characters)</label>
             <textarea id={`review-notes-${record.id}`} value={notes[record.id] || ""} onChange={(event) => setNotes((current) => ({ ...current, [record.id]: event.target.value }))} rows={3} style={{ width: "100%", boxSizing: "border-box", marginTop: 8, marginBottom: 12, background: "#070d1c", color: "#edf2ff", border: "1px solid #334b76", borderRadius: 8, padding: 12 }} />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {record.status === "submitted" ? <button disabled={!!busyId} onClick={() => decide(record, "under_review")}>Start review</button> : null}
-              {record.status !== "verified" ? <button disabled={!!busyId} onClick={() => decide(record, "verified")}>Verify record</button> : null}
-              {record.status !== "rejected" && record.status !== "verified" ? <button disabled={!!busyId} onClick={() => decide(record, "rejected")}>Reject record</button> : null}
-              {record.status === "verified" ? <button disabled={!!busyId} onClick={() => decide(record, "revoked")}>Revoke verification</button> : null}
+              {record.status !== "verified" ? <button disabled={!!busyId || (notes[record.id] || "").trim().length < 20} onClick={() => decide(record, "verified")}>Verify record</button> : null}
+              {record.status !== "rejected" && record.status !== "verified" ? <button disabled={!!busyId || (notes[record.id] || "").trim().length < 20} onClick={() => decide(record, "rejected")}>Reject record</button> : null}
+              {record.status === "verified" ? <button disabled={!!busyId || (notes[record.id] || "").trim().length < 20} onClick={() => decide(record, "revoked")}>Revoke verification</button> : null}
             </div>
             <small style={{ display: "block", color: "#aab7d2", marginTop: 12 }}>Submission owner: {record.owner_id.slice(0, 8)}… · Submitted {new Date(record.submitted_at).toLocaleString()}</small>
           </article>)}
         </section> : null}
         {history.length ? <section style={{ marginTop: 32 }}><h2>My review audit history</h2>{history.map((item) => <p key={item.id} style={{ borderBottom: "1px solid #263b62", padding: "10px 0", color: "#aab7d2" }}>{new Date(item.created_at).toLocaleString()} · {item.previous_status} → {item.new_status}{item.reviewer_notes ? ` · ${item.reviewer_notes}` : ""}</p>)}</section> : null}
-        <p style={{ color: "#8392b1", marginTop: 36, fontSize: 13 }}>Reviewer actions are restricted to approved accounts, exclude self-review, and are recorded in an append-only review history. A verification decision reflects the reviewer's stated scope; it is not a universal guarantee of an asset's condition.</p>
+        <p style={{ color: "#8392b1", marginTop: 36, fontSize: 13 }}>Final decisions require a written rationale. Reviewer actions are restricted to approved accounts, exclude self-review, and are recorded in an append-only review history. A verification decision reflects the reviewer's stated scope; it is not a universal guarantee of an asset's condition.</p>
       </div>
     </main>
   );
