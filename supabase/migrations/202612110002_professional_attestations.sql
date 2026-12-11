@@ -49,5 +49,46 @@ drop policy if exists "Owners can submit attestations" on public.professional_at
 create policy "Owners can submit attestations" on public.professional_attestations
 for insert to authenticated with check (owner_id = auth.uid() and status = 'submitted'
   and reviewer_user_id is null and reviewed_at is null and reviewer_notes is null);
-revoke update, delete on public.professional_attestations from authenticated;
-grant select, insert on public.professional_attestations to authenticated;
+-- Owners may attach or correct supporting material while the record is still pending,
+-- but cannot set review outcomes or reviewer identity/notes.
+drop policy if exists "Owners can update pending attestation details" on public.professional_attestations;
+create policy "Owners can update pending attestation details" on public.professional_attestations
+for update to authenticated using (owner_id = auth.uid() and status = 'submitted')
+with check (owner_id = auth.uid() and status = 'submitted'
+  and reviewer_user_id is null and reviewed_at is null and reviewer_notes is null);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('professional-attestations', 'professional-attestations', false, 15728640,
+  array['application/pdf','image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "Owners can upload professional attestation documents" on storage.objects;
+create policy "Owners can upload professional attestation documents" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'professional-attestations'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+drop policy if exists "Owners can read professional attestation documents" on storage.objects;
+create policy "Owners can read professional attestation documents" on storage.objects
+for select to authenticated using (
+  bucket_id = 'professional-attestations'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+drop policy if exists "Owners can update professional attestation documents" on storage.objects;
+create policy "Owners can update professional attestation documents" on storage.objects
+for update to authenticated using (
+  bucket_id = 'professional-attestations'
+  and (storage.foldername(name))[1] = auth.uid()::text
+) with check (
+  bucket_id = 'professional-attestations'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+drop policy if exists "Owners can delete professional attestation documents" on storage.objects;
+create policy "Owners can delete professional attestation documents" on storage.objects
+for delete to authenticated using (
+  bucket_id = 'professional-attestations'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+revoke delete on public.professional_attestations from authenticated;
+grant select, insert, update on public.professional_attestations to authenticated;
