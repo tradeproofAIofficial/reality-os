@@ -8,7 +8,7 @@ type Vehicle = { id: string; name: string };
 type ServiceRecord = {
   id: string; asset_id: string; service_date: string; odometer_miles: number | null;
   service_type: string; parts: string | null; labor_notes: string | null;
-  shop_name?: string | null; technician_name?: string | null; invoice_reference?: string | null;
+  shop_name?: string | null; technician_name?: string | null; provider_technician_name?: string | null; invoice_reference?: string | null;
   total_cost?: number | null; source_type?: string; provider_business_name?: string | null;
   created_at: string;
 };
@@ -87,8 +87,8 @@ export default function ServiceHistoryPage() {
       record.provider_technician_name || record.technician_name, record.invoice_reference,
       record.parts, record.labor_notes, record.source_type === "shop_submitted" ? "Shop submitted - not independently verified" : "Owner entered"
     ]);
-    const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(",")).join("\\r\\n");
-    const blob = new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(",")).join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
