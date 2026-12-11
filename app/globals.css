@@ -288,3 +288,16 @@ footer {
   .ai-report-heading { align-items: flex-start; flex-direction: column; }
   .timeline-entry { padding-left: 19px; }
 }
+
+
+/* Reality Graph relationships */
+.reality-graph-panel { border-color: rgba(77,143,240,.22); }
+.graph-links { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+.graph-links h3 { margin-bottom: 14px; }
+.graph-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-top: 1px solid rgba(148,171,202,.13); }
+.graph-link > div { min-width: 0; }
+.graph-link strong { display: block; margin-bottom: 5px; color: #f0e2c1; }
+.graph-link span { display: inline-block; color: #8fb6ed; font-size: 11px; text-transform: capitalize; letter-spacing: .04em; }
+.graph-link p { margin: 5px 0 0; font-size: 12px; }
+.graph-link button { min-height: 34px; padding: 8px 12px; border-color: rgba(139,164,199,.25); color: #c3cede; background: rgba(20,35,55,.8); box-shadow: none; font-size: 11px; }
+@media (max-width: 520px) { .graph-link { align-items: flex-start; } .graph-link button { flex-shrink: 0; } }
