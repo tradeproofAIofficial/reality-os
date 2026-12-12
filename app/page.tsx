@@ -508,7 +508,26 @@ export default function Home() {
     if (!supabase || !userId) return;
     if (!selectedAsset) return setStatus("Create or select an asset first.");
     if (media.length === 0) return setStatus("Choose at least one photo or video.");
-    if (media.some((f) => f.size > 100 * 1024 * 1024)) return setStatus("Each file must be under 100 MB.");
+    const supportedImages = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+    const supportedVideos = ["video/mp4", "video/webm", "video/quicktime"];
+    if (media.some((file) => file.type.startsWith("image/") && !supportedImages.includes(file.type))) {
+      return setStatus("Photos must be JPG, PNG, WEBP, HEIC, or HEIF.");
+    }
+    if (media.some((file) => file.type.startsWith("video/") && !supportedVideos.includes(file.type))) {
+      return setStatus("Videos must be MP4, WEBM, or MOV.");
+    }
+    if (media.some((file) => !file.type.startsWith("image/") && !file.type.startsWith("video/"))) {
+      return setStatus("Choose supported photo or video files only.");
+    }
+    if (media.some((file) => file.type.startsWith("image/") && file.size > 12 * 1024 * 1024)) {
+      return setStatus("Each photo must be no larger than 12 MB so it can be safely processed by AI.");
+    }
+    if (media.some((file) => file.type.startsWith("video/") && file.size > 100 * 1024 * 1024)) {
+      return setStatus("Each video must be no larger than 100 MB.");
+    }
+    if (media.reduce((total, file) => total + file.size, 0) > 120 * 1024 * 1024) {
+      return setStatus("The combined upload must be no larger than 120 MB.");
+    }
     setBusy(true); setStatus("Creating observation...");
     // Capture the immediately previous observation before inserting the new one.
     const { data: previousRows } = await supabase.from("observations")
