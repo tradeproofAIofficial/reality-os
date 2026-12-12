@@ -109,7 +109,7 @@ Confidence is an estimate from 0 to 1, not a calibrated probability. Use an empt
           { inlineData: earlierImage },
           { inlineData: laterImage }
         ] }],
-        generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 1800 }
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1800, thinkingConfig: { thinkingLevel: "LOW" } }
       })
     });
 
