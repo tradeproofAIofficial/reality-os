@@ -35,8 +35,13 @@ async function imageData(storage: ReturnType<typeof serviceClient>["storage"], p
   const { data, error } = await storage.from("reality-evidence").download(path);
   if (error || !data) throw new Error("Could not load saved evidence for this AI job.");
   if (data.size > 12 * 1024 * 1024) throw new Error("Evidence photo exceeds the 12 MB AI review limit.");
+  const normalizedType = (mimeType || "").toLowerCase().split(";")[0].trim();
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+  if (!allowedTypes.has(normalizedType)) {
+    throw new Error("AI review supports JPEG, PNG, WebP, HEIC, and HEIF photos. Replace the unsupported file and retry.");
+  }
   const bytes = Buffer.from(await data.arrayBuffer());
-  return { mimeType: mimeType || "image/jpeg", data: bytes.toString("base64") };
+  return { mimeType: normalizedType, data: bytes.toString("base64") };
 }
 
 export async function GET(request: NextRequest) {
