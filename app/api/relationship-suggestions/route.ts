@@ -67,7 +67,7 @@ Only include suggestions involving the selected passport. Use exact IDs from the
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.15, responseMimeType: "application/json", maxOutputTokens: 1200 }
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1200, thinkingConfig: { thinkingLevel: "LOW" } }
       })
     });
     if (!response.ok) {
