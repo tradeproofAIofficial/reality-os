@@ -163,8 +163,15 @@ Confidence is an estimate from 0 to 1, not a calibrated probability. Use an empt
     } catch {
       return NextResponse.json({ error: "Gemini returned a report that could not be read. Try again." }, { status: 502 });
     }
-    if (typeof analysis.overall_summary !== "string" || !Array.isArray(analysis.findings) || !Array.isArray(analysis.limitations)) {
-      return NextResponse.json({ error: "Gemini returned an incomplete report. Try again." }, { status: 502 });
+    const validFinding = (finding: any) => finding && typeof finding === "object"
+      && typeof finding.category === "string" && typeof finding.direction === "string"
+      && typeof finding.description === "string" && typeof finding.earlier_evidence === "string"
+      && typeof finding.later_evidence === "string" && typeof finding.confidence === "number"
+      && Number.isFinite(finding.confidence) && finding.confidence >= 0 && finding.confidence <= 1;
+    if (typeof analysis.overall_summary !== "string" || !Array.isArray(analysis.findings)
+      || !analysis.findings.every(validFinding) || !Array.isArray(analysis.limitations)
+      || !analysis.limitations.every((item: unknown) => typeof item === "string")) {
+      return NextResponse.json({ error: "Gemini returned an incomplete or invalid report. Try again." }, { status: 502 });
     }
     return NextResponse.json({ analysis, model: MODEL });
   } catch (error) {
