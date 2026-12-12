@@ -84,7 +84,7 @@ Vercel production cron configuration:
 - `/api/ai-worker` — daily at 12:00 UTC; processes queued AI comparison work.
 - `/api/maintenance-reminders` — daily at 12:15 UTC; creates idempotent in-app notifications for due maintenance tasks.
 
-Both endpoints require the server-side `CRON_SECRET`. Maintenance reminders are currently in-app only; email and SMS delivery are not configured.
+Cron invocations require the server-side `CRON_SECRET`. The AI worker also supports authenticated user-triggered processing. Maintenance reminders are currently in-app only; email and SMS delivery are not configured.
 
 ## Required environment variables
 
