@@ -120,7 +120,7 @@ Return JSON only: {"overall_summary":"...","findings":[{"category":"damage|wear|
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: earlierImage }, { inlineData: laterImage }] }], generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 1800 } })
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: earlierImage }, { inlineData: laterImage }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 1800, thinkingConfig: { thinkingLevel: "LOW" } } })
     });
     if (!response.ok) {
       const detail = await response.text();
@@ -140,7 +140,7 @@ Return JSON only: {"overall_summary":"...","findings":[{"category":"damage|wear|
       analysis.overall_summary,
       ...analysis.findings.map((f: any, i: number) => `${i + 1}. [${f.category}; ${f.direction}; confidence ${Math.round(Math.max(0, Math.min(1, Number(f.confidence) || 0)) * 100)}%] ${f.description} Earlier: ${f.earlier_evidence} Later: ${f.later_evidence}`),
       "Limitations: " + analysis.limitations.join(" ")
-    ].join("\\n");
+    ].join("\n");
 
     const { error: eventError } = await admin.from("change_events").upsert({
       asset_id: job.asset_id, owner_id: job.owner_id,
