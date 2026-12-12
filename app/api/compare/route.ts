@@ -6,13 +6,42 @@ export const runtime = "nodejs";
 const MODEL = "gemini-3.8-flash";
 
 async function fetchImageAsInlineData(url: string, mimeType: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Could not securely load one of the selected photos.");
+  const maxBytes = 12 * 1024 * 1024;
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+  const normalizedType = (mimeType || "").toLowerCase().split(";")[0].trim();
+  if (!allowedTypes.has(normalizedType)) {
+    throw new Error("AI review supports JPEG, PNG, WebP, HEIC, and HEIF photos. Choose a supported image and try again.");
+  }
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok || !response.body) throw new Error("Could not securely load one of the selected photos.");
   const contentLength = Number(response.headers.get("content-length") || 0);
-  if (contentLength > 12 * 1024 * 1024) throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.byteLength > 12 * 1024 * 1024) throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
-  return { mimeType: mimeType || response.headers.get("content-type") || "image/jpeg", data: bytes.toString("base64") };
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body.cancel();
+    throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error("Each photo must be 12 MB or smaller for AI review. Upload a smaller image and try again.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalBytes === 0) throw new Error("One of the selected photos is empty. Upload it again and retry.");
+  const bytes = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), totalBytes);
+  return { mimeType: normalizedType, data: bytes.toString("base64") };
 }
 
 export async function POST(request: NextRequest) {
