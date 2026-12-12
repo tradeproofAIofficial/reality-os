@@ -40,6 +40,27 @@ async function imageData(storage: ReturnType<typeof serviceClient>["storage"], p
 }
 
 export async function GET(request: NextRequest) {
+  const secret = process.env.CRON_SECRET;
+  const authorization = request.headers.get("authorization") || "";
+
+  // Hobby Cron runs once daily. Drain a small bounded batch so queued work
+  // does not remain stuck at one AI job per scheduled invocation.
+  if (secret && authorization === `Bearer ${secret}`) {
+    const results: Array<{ processed?: boolean; status?: string; [key: string]: unknown }> = [];
+    for (let i = 0; i < 3; i += 1) {
+      const response = await processOne(request);
+      const result = await response.json();
+      results.push(result);
+      if (!response.ok || result.processed !== true) break;
+    }
+    return NextResponse.json({
+      success: true,
+      processedCount: results.filter((result) => result.processed === true).length,
+      results
+    });
+  }
+
+  // A signed-in user-triggered request remains limited to that user's single job.
   return processOne(request);
 }
 export async function POST(request: NextRequest) {
