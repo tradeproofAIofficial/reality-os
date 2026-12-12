@@ -164,11 +164,11 @@ export default function Home() {
       setStatus("Enter the professional's name, organization, inspection date, and scope.");
       return;
     }
-    setBusy(true);
     if (attestationDocument && (attestationDocument.size > 15 * 1024 * 1024 || !["application/pdf","image/jpeg","image/png","image/webp"].includes(attestationDocument.type))) {
       setStatus("Supporting document must be a PDF, JPG, PNG, or WEBP file no larger than 15 MB.");
       return;
     }
+    setBusy(true);
     const { data, error } = await supabase.from("professional_attestations").insert({
       owner_id: userId, asset_id: selectedAsset,
       verifier_name: verifierName.trim(), organization_name: organizationName.trim(),
