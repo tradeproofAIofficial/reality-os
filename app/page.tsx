@@ -620,7 +620,7 @@ export default function Home() {
         <div className="kicker">REALITY INTELLIGENCE PLATFORM · 0.1</div>
         <h1>Every asset has a story.<br /><span>Never lose the details.</span></h1>
         <p>A secure, evidence-backed memory for the physical world. Track condition, preserve history, and understand what changes over time.</p>
-        <nav aria-label="REALITY OS tools" style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 18 }}><a href="/service-history" style={{ color: "#d6b45c" }}>Vehicle Service History →</a><a href="/shop" style={{ color: "#d6b45c" }}>Repair Shop Portal →</a><a href="/review" style={{ color: "#d6b45c" }}>Professional Review Desk →</a></nav>
+        <nav aria-label="REALITY OS tools" style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 18 }}><a href="/service-history" style={{ color: "#d6b45c" }}>Vehicle Service History →</a><a href="/shop" style={{ color: "#d6b45c" }}>Repair Shop Portal →</a><a href="/shop/pilot" style={{ color: "#d6b45c" }}>Revline Pilot Guide →</a><a href="/construction" style={{ color: "#d6b45c" }}>Construction Portal →</a><a href="/construction/pilot" style={{ color: "#d6b45c" }}>VP Construction Pilot Guide →</a><a href="/review" style={{ color: "#d6b45c" }}>Professional Review Desk →</a></nav>
       </section>
       {userId ? (
         <section className="overview-strip" aria-label="Workspace overview">
