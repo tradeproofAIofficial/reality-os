@@ -135,8 +135,15 @@ Return JSON only: {"overall_summary":"...","findings":[{"category":"damage|wear|
     const result = await response.json();
     const text = result.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("");
     const analysis = JSON.parse(text || "{}");
-    if (typeof analysis.overall_summary !== "string" || !Array.isArray(analysis.findings) || !Array.isArray(analysis.limitations)) {
-      throw new Error("Gemini returned an incomplete report.");
+    const validFinding = (finding: any) => finding && typeof finding === "object"
+      && typeof finding.category === "string" && typeof finding.direction === "string"
+      && typeof finding.description === "string" && typeof finding.earlier_evidence === "string"
+      && typeof finding.later_evidence === "string" && typeof finding.confidence === "number"
+      && Number.isFinite(finding.confidence) && finding.confidence >= 0 && finding.confidence <= 1;
+    if (typeof analysis.overall_summary !== "string" || !Array.isArray(analysis.findings)
+      || !analysis.findings.every(validFinding) || !Array.isArray(analysis.limitations)
+      || !analysis.limitations.every((item: unknown) => typeof item === "string")) {
+      throw new Error("Gemini returned an incomplete or invalid report.");
     }
 
     const report = [
