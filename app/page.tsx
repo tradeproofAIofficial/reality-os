@@ -612,10 +612,14 @@ export default function Home() {
               if (workerResponse.ok && workerResult.status === "completed") {
                 setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
                 setHistoryRefresh((value) => value + 1);
+              } else if (workerResponse.ok && workerResult.status === "failed") {
+                setStatus(workerResult.retryScheduled
+                  ? "Observation saved. AI review hit a temporary problem and is scheduled to retry."
+                  : "Observation saved. AI review could not complete after its retry limit. Check the job error before trying again.");
               } else if (!workerResponse.ok) {
-                setStatus("Observation saved. AI review remains queued and will be retried automatically.");
+                setStatus("Observation saved. AI review could not start; the queued job can be retried.");
               } else {
-                setStatus("Observation saved. AI review remains queued for the next worker run.");
+                setStatus("Observation saved. AI review is waiting for a worker run.");
               }
             } else {
               setStatus("Observation saved. AI review remains queued for the next worker run.");
