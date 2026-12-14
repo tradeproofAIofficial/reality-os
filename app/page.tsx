@@ -187,7 +187,7 @@ export default function Home() {
     finally { setAssistantBusy(false); }
   }
 
-  async function submitProfessionalAttestation() {
+  function useAssistantAsObservationDraft() {\n    if (!assistantReply || !selectedAsset) return;\n    setNotes((current) => current.trim() ? `${current.trim()}\\n\\nAI-assisted draft (review before saving):\\n${assistantReply.slice(0, 3500)}` : assistantReply.slice(0, 3500));\n    setStatus("Draft copied into the observation editor. Review and edit it before saving.");\n  }\n\n  async function submitProfessionalAttestation() {
     if (!supabase || !userId || !selectedAsset) return;
     if (verifierName.trim().length < 2 || organizationName.trim().length < 2 || inspectionScope.trim().length < 5 || !inspectionDate) {
       setStatus("Enter the professional's name, organization, inspection date, and scope.");
@@ -715,7 +715,7 @@ export default function Home() {
             <button type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy ? "THINKING…" : "ASK AI ↗"}</button>
           </form>
           {assistantBusy ? <div className="assistant-response assistant-thinking"><i/> Reviewing your workspace context…</div> : null}
-          {assistantReply ? <div className="assistant-response"><span className="eyebrow">ASSISTANT RESPONSE</span><p>{assistantReply}</p></div> : <small className="assistant-disclaimer">Workspace context is limited to the selected passport and recent records. AI responses can be wrong; verify important details.</small>}
+          {assistantReply ? <div className="assistant-response"><span className="eyebrow">ASSISTANT RESPONSE</span><p>{assistantReply}</p>{selectedAsset ? <div className="assistant-actions"><button type="button" onClick={useAssistantAsObservationDraft}>USE AS OBSERVATION DRAFT ↓</button><small>Copies this response into the observation editor. Nothing is saved until you review and press Save.</small></div> : null}</div> : <small className="assistant-disclaimer">Workspace context is limited to the selected passport and recent records. AI responses can be wrong; verify important details.</small>}
         </section>
       ) : null}
       {userId ? (
