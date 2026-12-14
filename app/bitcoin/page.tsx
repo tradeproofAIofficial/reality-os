@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[] };
-type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; horizon: number; first: number; last: number };
+type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
@@ -59,16 +59,23 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0): Forecast
 }
 function runBacktest(data: Candle[]): TestResult {
   const horizon = 15, warmup = 60;
-  let tested = 0, correct = 0, up = 0, down = 0, neutral = 0;
+  let tested = 0, correct = 0, up = 0, down = 0, neutral = 0, flatActual = 0, opportunities = 0;
   for (let i = warmup; i + horizon < data.length; i += 3) {
-    const signal = makeForecast(data.slice(Math.max(0, i - 60), i));
-    const actual = (data[i + horizon].close / data[i].close - 1) * 100;
+    const window = data.slice(Math.max(0, i - 60), i);
+    const signal = makeForecast(window);
     if (signal.direction === "SIDEWAYS") { neutral++; continue; }
+    opportunities++;
+    const entry = data[i].close;
+    const future = data[i + horizon].close;
+    const actual = (future / entry - 1) * 100;
+    const recentRanges = window.slice(-20).map(c => (c.high - c.low) / c.close * 100);
+    const noiseFloor = Math.max(0.025, avg(recentRanges) * 0.12);
+    if (Math.abs(actual) <= noiseFloor) { flatActual++; continue; }
     tested++;
-    if (signal.direction === "UP") { up++; if (actual > 0) correct++; }
-    else { down++; if (actual < 0) correct++; }
+    if (signal.direction === "UP") { up++; if (actual > noiseFloor) correct++; }
+    else { down++; if (actual < -noiseFloor) correct++; }
   }
-  return { tested, correct, accuracy: tested ? correct / tested * 100 : 0, up, down, neutral, horizon, first: data[0]?.time ?? 0, last: data.at(-1)?.time ?? 0 };
+  return { tested, correct, accuracy: tested ? correct / tested * 100 : 0, up, down, neutral, flatActual, coverage: opportunities ? tested / opportunities * 100 : 0, horizon, first: data[0]?.time ?? 0, last: data.at(-1)?.time ?? 0 };
 }
 
 export default function BitcoinDesk() {
@@ -201,10 +208,10 @@ export default function BitcoinDesk() {
           <div><span>DIRECTIONAL ACCURACY</span><strong>{test.tested ? `${test.accuracy.toFixed(1)}%` : "—"}</strong></div>
           <div><span>TESTED SIGNALS</span><strong>{test.tested.toLocaleString()}</strong></div>
           <div><span>CORRECT</span><strong>{test.correct.toLocaleString()}</strong></div>
-          <div><span>NEUTRAL SKIPPED</span><strong>{test.neutral.toLocaleString()}</strong></div>
+          <div><span>NEUTRAL SIGNALS</span><strong>{test.neutral.toLocaleString()}</strong></div><div><span>FLAT PRICE OUTCOMES</span><strong>{test.flatActual.toLocaleString()}</strong></div><div><span>SIGNAL COVERAGE</span><strong>{test.coverage.toFixed(1)}%</strong></div>
         </div>
         <div className="btc-chart-foot"><span>{test.tested ? `${test.up} UP · ${test.down} DOWN signals` : "Waiting for enough historical candles"}</span><span>{testUpdated ? `Calculated ${testUpdated.toLocaleTimeString()}` : "Not yet calculated"}</span></div>
-        <p className="btc-model-note">This is an in-sample historical simulation over the exchange data currently available, not proof of future performance. It excludes fees, slippage and latency, and is not a fully independent out-of-sample test. A percentage is shown only when testable directional signals exist.</p>
+        <p className="btc-model-note">This is an in-sample walk-forward simulation using the available recent Kraken candles. Small future moves inside a volatility-based noise band are excluded from directional scoring. It excludes fees, slippage and latency and is not an independent out-of-sample test. Historical accuracy is not a promise of future results.</p>
       </section>
       <section className="btc-risk"><strong>Risk notice</strong><p>Bitcoin can move sharply in either direction. A 15-minute outlook is uncertain and can be wrong, especially during news, low-liquidity periods, or sudden volatility. Informational only—not investment advice or an instruction to trade.</p></section>
       <footer className="btc-footer">REALITY OS · MARKET DESK <span>{candles.length ? `${candles.length} LIVE CANDLES · ${history.length} HISTORY CANDLES` : "CONNECTING TO EXCHANGE"}</span></footer>
