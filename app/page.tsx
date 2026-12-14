@@ -691,6 +691,45 @@ export default function Home() {
   const observationsWithNotes = observations.filter((item) => Boolean(item.notes?.trim())).length;
   const filesWithHashes = evidence.filter((file) => Boolean(file.sha256_hex)).length;
   const observationsWithMedia = new Set(evidence.map((file) => file.observation_id)).size;
+  const observationIds = new Set(observations.map((item) => item.id));
+  const fingerprintGroups = new Map<string, Evidence[]>();
+  evidence.forEach((file) => {
+    if (!file.sha256_hex) return;
+    const key = file.sha256_hex.trim().toLowerCase();
+    fingerprintGroups.set(key, [...(fingerprintGroups.get(key) ?? []), file]);
+  });
+  const duplicateFingerprintGroups = [...fingerprintGroups.values()].filter((group) => group.length > 1);
+  const invalidObservationDates = observations.filter((item) => !Number.isFinite(Date.parse(item.server_received_at || item.created_at)));
+  const orphanedChangeRecords = changeEvents.filter((item) =>
+    (item.earlier_observation_id && !observationIds.has(item.earlier_observation_id)) ||
+    (item.later_observation_id && !observationIds.has(item.later_observation_id))
+  );
+  const futureInspectionRecords = attestations.filter((item) => {
+    const date = Date.parse(item.inspection_date + "T00:00:00");
+    return Number.isFinite(date) && date > Date.now() + 24 * 60 * 60 * 1000;
+  });
+  const consistencyIssues = [
+    ...duplicateFingerprintGroups.map((group) => ({
+      severity: "warning",
+      title: "Repeated file fingerprint",
+      detail: `${group.length} files share the same SHA-256 digest: ${group.map((file) => file.original_filename).join(", ")}. This may be intentional; review the files before drawing conclusions.`
+    })),
+    ...invalidObservationDates.map((item) => ({
+      severity: "review",
+      title: "Observation date could not be parsed",
+      detail: `Observation ${item.id.slice(0, 8)} has a date value the app cannot interpret.`
+    })),
+    ...orphanedChangeRecords.map((item) => ({
+      severity: "review",
+      title: "Change record has an unmatched observation reference",
+      detail: `Change record ${item.id.slice(0, 8)} references an observation that is not present in the currently loaded passport history.`
+    })),
+    ...futureInspectionRecords.map((item) => ({
+      severity: "review",
+      title: "Professional inspection date is in the future",
+      detail: `${item.verifier_name} · ${item.inspection_date}. Confirm the date; this flag does not establish that the submission is invalid.`
+    }))
+  ];
   const evidenceChecklist = [
     { label: "At least one observation recorded", done: observations.length > 0, detail: `${observations.length} observation(s)` },
     { label: "Observations include written notes", done: observations.length > 0 && observationsWithNotes === observations.length, detail: `${observationsWithNotes} of ${observations.length} with notes` },
@@ -751,6 +790,13 @@ export default function Home() {
             <div className="metric-card"><span>OBSERVATIONS</span><strong>{observations.length}</strong><small>Saved evidence records</small></div>
             <div className="metric-card"><span>RECORDED CHANGES</span><strong>{changeEvents.length}</strong><small>Documented history events</small></div>
           </div>
+        </section>
+      ) : null}
+      {userId && selectedAsset ? (
+        <section className="consistency-audit panel" aria-label="Record consistency checks">
+          <div className="section-heading"><span className="eyebrow">RECORD INTEGRITY REVIEW</span><h2>Consistency monitor</h2><p>Automated checks identify records worth reviewing. A flag is not proof of error, fraud, damage, or misconduct.</p></div>
+          <div className="consistency-summary"><strong>{consistencyIssues.length}</strong><span>{consistencyIssues.length === 1 ? "item flagged for review" : "items flagged for review"}</span><span className="consistency-scope">Checks run on the currently loaded passport records</span></div>
+          {consistencyIssues.length === 0 ? <p className="consistency-clear">No consistency flags found in the checks currently available.</p> : <div className="consistency-list">{consistencyIssues.map((issue, index) => <article className="consistency-item" key={`${issue.title}-${index}`}><span className={issue.severity === "warning" ? "consistency-marker warning" : "consistency-marker"}>!</span><div><strong>{issue.title}</strong><p>{issue.detail}</p></div><span className="consistency-review-label">REVIEW</span></article>)}</div>}
         </section>
       ) : null}
       {userId && selectedAsset ? (
