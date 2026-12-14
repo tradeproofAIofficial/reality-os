@@ -21,7 +21,7 @@ function rsi(values: number[], period = 14) {
   const avgGain = average(gains), avgLoss = average(losses);
   return avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
 }
-function forecast(candles: Candle[]): Forecast {
+function forecast(candles: Candle[], bookImbalance: number, tradeImbalance: number, liveMomentum: number): Forecast {
   const closes = candles.map(c => c.close);
   if (closes.length < 25) return { direction: "SIDEWAYS", up: 34, down: 33, sideways: 33, confidence: "LOW", reasons: ["Waiting for enough one-minute candles to calculate a signal."] };
   const fast = ema(closes.slice(-30), 9), slow = ema(closes.slice(-30), 21);
@@ -38,6 +38,9 @@ function forecast(candles: Candle[]): Forecast {
   if (r > 55 && r < 72) score += 0.35; else if (r < 45 && r > 28) score -= 0.35;
   if (r >= 78) score -= 0.5; if (r <= 22) score += 0.5;
   if (upVol >= 10) score += 0.35; if (upVol <= 5) score -= 0.35;
+  score += Math.max(-0.8, Math.min(0.8, bookImbalance * 1.6));
+  score += Math.max(-0.8, Math.min(0.8, tradeImbalance * 1.2));
+  score += Math.max(-0.7, Math.min(0.7, liveMomentum * 18));
   const magnitude = Math.min(Math.abs(score), 3.5);
   const directional = 34 + magnitude * 7.2;
   const remainder = 100 - directional;
@@ -50,7 +53,7 @@ function forecast(candles: Candle[]): Forecast {
     `EMA 9 is ${fast >= slow ? "above" : "below"} EMA 21.`,
     `Five-minute momentum is ${pct(momentum)}.`,
     `RSI(14) is ${r.toFixed(0)} (${r > 70 ? "overbought zone" : r < 30 ? "oversold zone" : "neutral range"}).`,
-    `${upVol} of the last 15 candles closed higher than they opened.`
+    `${upVol} of the last 15 candles closed higher than they opened.`,\n    `Order-book imbalance: ${(bookImbalance * 100).toFixed(1)}% bid-side advantage.`,\n    `Recent aggressive trade-flow imbalance: ${(tradeImbalance * 100).toFixed(1)}% buy-side advantage.`,\n    `Live short-term price momentum: ${pct(liveMomentum)}.`
   ];
   return { direction, up: Math.round(up / total * 100), down: Math.round(down / total * 100), sideways: Math.round(sideways / total * 100), confidence: Math.abs(score) > 2.3 ? "ELEVATED" : Math.abs(score) > 1.1 ? "MODERATE" : "LOW", reasons };
 }
@@ -62,6 +65,11 @@ export default function BitcoinDesk() {
   const [updated, setUpdated] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [feedStatus, setFeedStatus] = useState<"CONNECTING" | "LIVE" | "RECONNECTING">("CONNECTING");
+  const [lastTick, setLastTick] = useState<Date | null>(null);
+  const [bookImbalance, setBookImbalance] = useState(0);
+  const [tradeImbalance, setTradeImbalance] = useState(0);
+  const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -93,7 +101,14 @@ export default function BitcoinDesk() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  const signal = useMemo(() => forecast(candles), [candles]);
+  const liveMomentum = useMemo(() => {
+    if (liveSamples.length < 2) return 0;
+    const cutoff = Date.now() - 60000;
+    const recent = liveSamples.filter(x => x.time >= cutoff);
+    if (recent.length < 2) return 0;
+    return (recent[recent.length - 1].price / recent[0].price - 1) * 100;
+  }, [liveSamples]);
+  const signal = useMemo(() => forecast(candles, bookImbalance, tradeImbalance, liveMomentum), [candles, bookImbalance, tradeImbalance, liveMomentum]);
   const change = price !== null && dailyOpen ? (price / dailyOpen - 1) * 100 : null;
   const chart = useMemo(() => {
     if (!candles.length) return "";
@@ -105,7 +120,7 @@ export default function BitcoinDesk() {
     <main className="btc-shell">
       <header className="btc-header">
         <a className="btc-brand" href="/">REALITY OS <span>/ MARKET DESK</span></a>
-        <div className="btc-live"><i /> LIVE MARKET FEED <button onClick={refresh} disabled={busy}>{busy ? "UPDATING…" : "REFRESH"}</button></div>
+        <div className="btc-live"><i /> {feedStatus === "LIVE" ? "LIVE WEBSOCKET" : feedStatus} <button onClick={refresh} disabled={busy}>{busy ? "UPDATING…" : "REFRESH"}</button></div>
       </header>
       <div className="btc-heading">
         <div className="btc-eyebrow">DIGITAL ASSET INTELLIGENCE</div>
@@ -119,30 +134,30 @@ export default function BitcoinDesk() {
           <div className="btc-price">{price === null ? "Loading…" : money(price)}</div>
           <div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since daily open`}</div>
         </div>
-        <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> 24 / 7 OPEN</strong><span>LAST UPDATE</span><strong>{updated ? updated.toLocaleTimeString() : "Waiting for feed"}</strong><small>Source: Kraken public market data</small></div>
+        <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST TRADE TICK</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · live ticker, trades and order book</small></div>
       </section>
       <section className="btc-grid">
         <article className="btc-panel btc-chart-panel">
           <div className="btc-panel-head"><div><span className="btc-label">PRICE ACTION</span><h2>Last 60 minutes</h2></div><span className="btc-chip">1 MIN CANDLES</span></div>
           {candles.length ? <div className="btc-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Bitcoin price trend over the last 60 minutes"><defs><linearGradient id="btcFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#4d8ff0" stopOpacity=".28"/><stop offset="100%" stopColor="#4d8ff0" stopOpacity="0"/></linearGradient></defs><polygon points={`0,100 ${chart} 100,100`} fill="url(#btcFill)"/><polyline points={chart} fill="none" stroke="#65a4ff" strokeWidth="1.35" vectorEffect="non-scaling-stroke"/></svg><div className="btc-chart-axis"><span>{money(Math.min(...candles.map(c=>c.close)))}</span><span>{money(Math.max(...candles.map(c=>c.close)))}</span></div></div> : <div className="btc-chart-empty">Waiting for live candles…</div>}
-          <div className="btc-chart-foot"><span>60 one-minute candles</span><span>Auto-refresh: 15 seconds</span></div>
+          <div className="btc-chart-foot"><span>60 one-minute candles</span><span>Live stream · candles sync every 60 seconds</span></div>
         </article>
         <article className="btc-panel btc-predict-panel">
-          <div className="btc-panel-head"><div><span className="btc-label">MODEL OUTLOOK</span><h2>Next 15 minutes</h2></div><span className="btc-chip">HEURISTIC MODEL</span></div>
+          <div className="btc-panel-head"><div><span className="btc-label">MODEL OUTLOOK</span><h2>Next 15 minutes</h2></div><span className="btc-chip">MULTI-FACTOR SIGNAL</span></div>
           <div className={`btc-direction ${signal.direction.toLowerCase()}`}><span>BIAS</span><strong>{signal.direction}</strong><small>{signal.confidence} SIGNAL STRENGTH</small></div>
           <div className="btc-probabilities">
             <div><span>UP</span><strong>{signal.up}%</strong><i><b style={{width:`${signal.up}%`}} /></i></div>
             <div><span>DOWN</span><strong>{signal.down}%</strong><i><b style={{width:`${signal.down}%`}} /></i></div>
             <div><span>SIDEWAYS</span><strong>{signal.sideways}%</strong><i><b style={{width:`${signal.sideways}%`}} /></i></div>
           </div>
-          <p className="btc-model-note">These are heuristic signal weights, not calibrated probabilities or a guaranteed price target.</p>
+          <p className="btc-model-note">Directional signal scores, not calibrated probabilities. The model combines price trend, momentum, RSI, live trade flow and order-book imbalance; it requires historical validation before any accuracy claim.</p>
         </article>
       </section>
       <section className="btc-panel btc-signals">
         <div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div>
         <div className="btc-reasons">{signal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div>
       </section>
-      <section className="btc-risk"><strong>Risk notice</strong><p>Bitcoin can move sharply in either direction. A 15-minute outlook is highly uncertain and can be wrong, especially during news, low-liquidity periods, or sudden volatility. This tool is informational only—not investment advice or an instruction to trade. No model accuracy is claimed.</p></section>
+      <section className="btc-risk"><strong>Risk notice</strong><p>Bitcoin can move sharply in either direction. A 15-minute outlook is highly uncertain and can be wrong, especially during news, low-liquidity periods, or sudden volatility. This tool is informational only—not investment advice or an instruction to trade. No predictive accuracy is claimed until the model has been tested against a sufficiently large, out-of-sample history.</p></section>
       <footer className="btc-footer">REALITY OS · MARKET DESK <span>{candles.length ? `${candles.length} CANDLES LOADED` : "CONNECTING TO EXCHANGE"}</span></footer>
     </main>
   );
