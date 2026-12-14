@@ -189,6 +189,9 @@ export default function BitcoinDesk() {
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+  useEffect(() => {
+    if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum));
+  }, [quarterSignal, candles, bookImbalance, tradeImbalance, liveMomentum]);
   const displayedSignal = quarterSignal ?? signal;
   const quarterEnd = quarterStart + 900000;
   const test = useMemo(() => runBacktest(history), [history]);
