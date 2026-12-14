@@ -599,15 +599,17 @@ export default function Home() {
         if (queueError) {
           setStatus(`Observation saved, but its AI review could not be queued: ${queueError.message}`);
         } else {
-          const jobId = queuedJob?.id;
+          let jobId = queuedJob?.id ?? null;
           if (!jobId) {
             const { data: existingJob, error: lookupError } = await supabase.from("ai_analysis_jobs")
               .select("id").eq("idempotency_key", `${observation.id}:visual_comparison`).maybeSingle();
-            if (lookupError || !existingJob?.id) {
-              setStatus("Observation saved, but its queued AI review could not be located.");
-              setBusy(false);
-              return;
+            if (lookupError) {
+              setStatus(`Observation saved, but its queued AI review could not be located: ${lookupError.message}`);
+            } else {
+              jobId = existingJob?.id ?? null;
             }
+          }
+          if (jobId) {
             setStatus("Observation saved. Starting its queued AI review...");
             try {
               const { data: sessionData } = await supabase.auth.getSession();
@@ -616,26 +618,29 @@ export default function Home() {
                 const workerResponse = await fetch("/api/ai-worker", {
                   method: "POST",
                   headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-                  body: JSON.stringify({ jobId: existingJob.id })
+                  body: JSON.stringify({ jobId })
                 });
-              const workerResult = await workerResponse.json();
-              if (workerResponse.ok && workerResult.status === "completed") {
-                setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
-                setHistoryRefresh((value) => value + 1);
-              } else if (workerResponse.ok && workerResult.status === "failed") {
-                setStatus(workerResult.retryScheduled
-                  ? "Observation saved. AI review hit a temporary problem and is scheduled to retry."
-                  : "Observation saved. AI review could not complete after its retry limit. Check the job error before trying again.");
-              } else if (!workerResponse.ok) {
-                setStatus("Observation saved. AI review could not start; the queued job can be retried.");
+                const workerResult = await workerResponse.json();
+                if (workerResponse.ok && workerResult.status === "completed") {
+                  setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
+                  setHistoryRefresh((value) => value + 1);
+                } else if (workerResponse.ok && workerResult.status === "failed") {
+                  setStatus(workerResult.retryScheduled
+                    ? "Observation saved. AI review hit a temporary problem and is scheduled to retry."
+                    : "Observation saved. AI review could not complete after its retry limit. Check the job error before trying again.");
+                } else if (!workerResponse.ok) {
+                  setStatus("Observation saved. AI review could not start; the queued job can be retried.");
+                } else {
+                  setStatus("Observation saved. AI review is waiting for a worker run.");
+                }
               } else {
-                setStatus("Observation saved. AI review is waiting for a worker run.");
+                setStatus("Observation saved. AI review remains queued for the next worker run.");
               }
-            } else {
-              setStatus("Observation saved. AI review remains queued for the next worker run.");
+            } catch {
+              setStatus("Observation saved. AI review remains queued and will be retried automatically.");
             }
-          } catch {
-            setStatus("Observation saved. AI review remains queued and will be retried automatically.");
+          } else {
+            setStatus("Observation saved, but its AI review could not be located.");
           }
         }
       }
