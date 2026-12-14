@@ -177,7 +177,9 @@ export default function Home() {
           selectedType: assets.find((asset) => asset.id === selectedAsset)?.asset_type ?? null,
           observationCount: observations.length, recordedChangeCount: changeEvents.length, relationshipCount: realityLinks.length,
           recentObservations: observations.slice(0, 5).map((item) => ({ notes: item.notes, date: item.server_received_at || item.created_at })),
-          recentChanges: changeEvents.slice(0, 3).map((item) => ({ summary: item.change_summary, date: item.created_at }))
+          recentChanges: changeEvents.slice(0, 3).map((item) => ({ summary: item.change_summary, date: item.created_at })),
+          evidenceFiles: evidence.slice(0, 12).map((file) => ({ name: file.original_filename, type: file.mime_type, hasSha256: Boolean(file.sha256_hex), bytes: file.byte_size })),
+          professionalReviews: attestations.slice(0, 5).map((item) => ({ reviewer: item.verifier_name, organization: item.organization_name, status: item.status, date: item.inspection_date, scope: item.scope }))
         } })
       });
       const result = await response.json();
@@ -717,6 +719,7 @@ export default function Home() {
             <button type="button" onClick={() => void askCommandAssistant("Give me a concise overview of my workspace and what I should do next.")} disabled={assistantBusy}>Workspace overview</button>
             <button type="button" onClick={() => void askCommandAssistant("How do I create a useful evidence-backed history for an asset?")} disabled={assistantBusy}>Build an evidence history</button>
             <button type="button" onClick={() => void askCommandAssistant("Explain how the Reality Graph works and how I should use it.")} disabled={assistantBusy}>Explain Reality Graph</button>
+            <button type="button" onClick={() => void askCommandAssistant("Audit the selected passport for evidence completeness. Review its observations, uploaded files, file fingerprints, changes, relationships, and professional reviews. Identify what is present, what is missing, and give me a prioritized checklist. Do not assume missing data proves a problem.")} disabled={assistantBusy || !selectedAsset}>Audit this passport</button>
           </div>
           <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); void askCommandAssistant(); }}>
             <input aria-label="Ask REALITY OS" value={assistantInput} onChange={(event) => setAssistantInput(event.target.value)} placeholder="Ask REALITY OS anything..." maxLength={1200} disabled={assistantBusy}/>
