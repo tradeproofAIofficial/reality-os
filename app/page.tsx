@@ -789,6 +789,25 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
+  function exportTimelineCsv() {
+    const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      ["Date", "Record type", "Title", "Details", "Observation ID", "Filename", "SHA-256"],
+      ...timelineEntries.map((entry) => {
+        const file = entry.kind === "file" ? evidence.find((item) => item.id === entry.fileId) : undefined;
+        return [entry.date, entry.kind, entry.title, entry.detail, entry.observationId, file?.original_filename ?? "", file?.sha256_hex ?? ""];
+      })
+    ];
+    const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "reality-os-evidence-timeline.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <main className="reality-shell">
       <header className="app-header">
@@ -1137,6 +1156,7 @@ export default function Home() {
               <div><label htmlFor="timeline-from">From</label><input id="timeline-from" type="date" value={timelineFrom} onChange={(e) => setTimelineFrom(e.target.value)} /></div>
               <div><label htmlFor="timeline-to">To</label><input id="timeline-to" type="date" value={timelineTo} onChange={(e) => setTimelineTo(e.target.value)} /></div>
               <button type="button" onClick={() => { setTimelineSearch(""); setTimelineType("all"); setTimelineFrom(""); setTimelineTo(""); }}>Clear filters</button>
+              <button type="button" onClick={exportTimelineCsv} disabled={timelineEntries.length === 0}>Export filtered CSV</button>
             </div>
             <div className="timeline-result-count">{timelineEntries.length} matching record(s) · newest first</div>
             {timelineEntries.length === 0 ? <p>No timeline records match these filters.</p> : <div className="unified-timeline">{timelineEntries.map((entry) => {
