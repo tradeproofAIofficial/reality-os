@@ -700,7 +700,6 @@ export default function Home() {
         </section>
       ) : null}
       {userId ? (
-        {userId ? (
         <section className="command-assistant" id="command-assistant">
           <div className="assistant-head"><div className="assistant-orb"><span>✦</span></div>
             <div><span className="eyebrow">REALITY OS INTELLIGENCE</span><h2>Command Assistant <span>AI</span></h2><p>Ask about your workspace, records, and how to use REALITY OS.</p></div>
@@ -718,7 +717,6 @@ export default function Home() {
           {assistantBusy ? <div className="assistant-response assistant-thinking"><i/> Reviewing your workspace context…</div> : null}
           {assistantReply ? <div className="assistant-response"><span className="eyebrow">ASSISTANT RESPONSE</span><p>{assistantReply}</p></div> : <small className="assistant-disclaimer">Workspace context is limited to the selected passport and recent records. AI responses can be wrong; verify important details.</small>}
         </section>
-      ) : null}
         <section className="command-center" aria-label="Command center">
           <div className="command-center-top">
             <div>
