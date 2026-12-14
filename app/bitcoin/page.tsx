@@ -103,6 +103,8 @@ export default function BitcoinDesk() {
   const [binancePrice, setBinancePrice] = useState<number | null>(null);
   const [fundingRate, setFundingRate] = useState(0);
   const [derivativesStatus, setDerivativesStatus] = useState("CONNECTING");
+  const [forecastLog, setForecastLog] = useState<{start:number;entry:number;direction:string;confidence:number;exit?:number;correct?:boolean}[]>([]);
+  const priceRef = useRef<number | null>(null);
   const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
   const [testUpdated, setTestUpdated] = useState<Date | null>(null);
   const [quarterSignal, setQuarterSignal] = useState<Forecast | null>(null);
@@ -130,6 +132,12 @@ export default function BitcoinDesk() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load market data."); }
     finally { setBusy(false); }
   }, []);
+
+  useEffect(() => { priceRef.current = price; }, [price]);
+  useEffect(() => {
+    try { const saved=localStorage.getItem("reality-btc-forecast-journal-v1"); if(saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setForecastLog(parsed.slice(-500));} } catch {}
+  }, []);
+  useEffect(() => { try { localStorage.setItem("reality-btc-forecast-journal-v1",JSON.stringify(forecastLog.slice(-500))); } catch {} }, [forecastLog]);
 
   useEffect(() => {
     refresh();
@@ -201,7 +209,9 @@ export default function BitcoinDesk() {
         activeWindow = nextWindow;
         setQuarterStart(nextWindow);
         const latest = forecastInputs.current;
-        setQuarterSignal(makeForecast(latest.candles, latest.bookImbalance, latest.tradeImbalance, latest.liveMomentum, latest.crossVenue, latest.fundingRate));
+        const boundaryForecast=makeForecast(latest.candles, latest.bookImbalance, latest.tradeImbalance, latest.liveMomentum, latest.crossVenue, latest.fundingRate);
+        setQuarterSignal(boundaryForecast);
+        setForecastLog(old=>{const prior=old.length?old[old.length-1]:null;const exit=priceRef.current;const settled=prior&&!prior.exit&&exit!==null?{...prior,exit,correct:prior.direction==="UP"?exit>prior.entry:prior.direction==="DOWN"?exit<prior.entry:Math.abs(exit/prior.entry-1)<.00025}:prior;const next={start:nextWindow,entry:exit??0,direction:boundaryForecast.direction,confidence:boundaryForecast.confidence};return [...(settled?[...old.slice(0,-1),settled]:old),next].slice(-500);});
         refresh();
       }
     };
@@ -215,6 +225,8 @@ export default function BitcoinDesk() {
   const displayedSignal = quarterSignal ?? signal;
   const quarterEnd = quarterStart + 900000;
   const test = useMemo(() => runBacktest(history), [history]);
+  const settledForecasts=forecastLog.filter(x=>x.exit!==undefined);
+  const journalAccuracy=settledForecasts.length?settledForecasts.filter(x=>x.correct).length/settledForecasts.length*100:null;
   const priceEnvelope = price !== null ? {low:price*(1-displayedSignal.expectedMove/100),high:price*(1+displayedSignal.expectedMove/100)} : null;
   const change = price !== null && open24 ? (price / open24 - 1) * 100 : null;
   const chart = useMemo(() => {
@@ -263,6 +275,7 @@ export default function BitcoinDesk() {
         <div className="btc-chart-foot"><span>{test.tested ? `${test.up} UP · ${test.down} DOWN signals` : "Waiting for enough historical candles"}</span><span>{testUpdated ? `Calculated ${testUpdated.toLocaleTimeString()}` : "Not yet calculated"}</span></div>
         <p className="btc-model-note">This is an in-sample walk-forward simulation using the available recent Kraken candles. Small future moves inside a volatility-based noise band are excluded from directional scoring. It excludes fees, slippage and latency and is not an independent out-of-sample test. Historical accuracy is not a promise of future results.</p>
       </section>
+      <section className="btc-panel btc-backtest"><div className="btc-panel-head"><div><span className="btc-label">CONTINUOUS EVALUATION</span><h2>Prediction journal</h2></div><span className="btc-chip">SAVED ON THIS DEVICE</span></div><div className="btc-backtest-stats"><div><span>SETTLED WINDOWS</span><strong>{settledForecasts.length}</strong></div><div><span>JOURNAL HIT RATE</span><strong>{journalAccuracy===null?"—":journalAccuracy.toFixed(1)+"%"}</strong></div><div><span>ACTIVE WINDOW</span><strong>{forecastLog.some(x=>x.exit===undefined)?"TRACKING":"—"}</strong></div></div><div className="btc-journal">{forecastLog.slice(-5).reverse().map(item=><div key={item.start}><span>{new Date(item.start).toLocaleString()}</span><strong>{item.direction}</strong><small>{item.exit===undefined?"PENDING":item.correct?"CORRECT":"INCORRECT"} · model index {item.confidence}% · entry {money(item.entry)}{item.exit?" · exit "+money(item.exit):""}</small></div>)}</div><p className="btc-model-note">Each quarter-hour forecast is stored in this browser and scored at the next boundary. The journal is device-local, needs the page open to record each boundary, and does not automatically retrain the model. Model confidence is an uncalibrated index, not a true probability.</p></section>
       <section className="btc-risk"><strong>Risk notice</strong><p>Bitcoin can move sharply in either direction. A 15-minute outlook is uncertain and can be wrong, especially during news, low-liquidity periods, or sudden volatility. Informational only—not investment advice or an instruction to trade.</p></section>
       <footer className="btc-footer">REALITY OS · MARKET DESK <span>{candles.length ? `${candles.length} LIVE CANDLES · ${history.length} HISTORY CANDLES` : "CONNECTING TO EXCHANGE"}</span></footer>
     </main>
