@@ -670,6 +670,58 @@ export default function Home() {
           </div>
         </section>
       ) : null}
+      {userId ? (
+        <section className="command-center" aria-label="Command center">
+          <div className="command-center-top">
+            <div>
+              <span className="eyebrow">REALITY OS / COMMAND CENTER</span>
+              <h2>Command <span>Center</span></h2>
+              <p>Your workspace at a glance. Jump into a task or review the latest records.</p>
+            </div>
+            <div className="command-live"><i /> WORKSPACE ACTIVE</div>
+          </div>
+          <div className="command-metrics">
+            <article className="command-metric"><span>ALL PASSPORTS</span><strong>{assets.length.toString().padStart(2, "0")}</strong><small>Assets in your workspace</small><b>◈</b></article>
+            <article className="command-metric"><span>OBSERVATIONS</span><strong>{observations.length.toString().padStart(2, "0")}</strong><small>Selected passport records</small><b>⌁</b></article>
+            <article className="command-metric"><span>RECORDED CHANGES</span><strong>{changeEvents.length.toString().padStart(2, "0")}</strong><small>Selected passport history</small><b>↗</b></article>
+            <article className="command-metric"><span>CONNECTIONS</span><strong>{realityLinks.length.toString().padStart(2, "0")}</strong><small>Selected passport links</small><b>◎</b></article>
+          </div>
+          <div className="command-modules">
+            <a className="command-module command-module-primary" href="#capture-observation">
+              <span className="module-icon">＋</span><span className="module-label">CAPTURE</span><strong>New observation</strong><small>Save photos, video and notes to a passport.</small><b>OPEN MODULE ↗</b>
+            </a>
+            <a className="command-module" href="#reality-graph">
+              <span className="module-icon">⌘</span><span className="module-label">RELATIONSHIPS</span><strong>Reality Graph</strong><small>Explore how your assets and places connect.</small><b>OPEN MODULE ↗</b>
+            </a>
+            <a className="command-module" href="#change-intelligence">
+              <span className="module-icon">◉</span><span className="module-label">INTELLIGENCE</span><strong>Change analysis</strong><small>Compare evidence and review visual changes.</small><b>OPEN MODULE ↗</b>
+            </a>
+            <a className="command-module" href="#trust-center">
+              <span className="module-icon">◇</span><span className="module-label">PROVENANCE</span><strong>Trust center</strong><small>Understand sources, fingerprints and attestations.</small><b>OPEN MODULE ↗</b>
+            </a>
+          </div>
+          <div className="command-bottom">
+            <div className="command-activity">
+              <div className="command-section-head"><div><span className="eyebrow">LATEST RECORDS</span><h3>Recent activity</h3></div><a href="#evidence-timeline">VIEW TIMELINE ↗</a></div>
+              {observations.length === 0 && changeEvents.length === 0 ? (
+                <div className="command-empty"><span>⌁</span><div><strong>Your activity feed is ready</strong><small>New observations and documented changes will appear here.</small></div></div>
+              ) : (
+                <div className="command-feed">
+                  {observations.slice(0, 3).map((item) => <div className="command-feed-item" key={item.id}><i className="feed-dot" /><div><strong>Observation recorded</strong><small>{item.notes || "Evidence added to the selected passport"}</small></div><time>{new Date(item.server_received_at || item.created_at).toLocaleDateString()}</time></div>)}
+                  {changeEvents.slice(0, 2).map((item) => <div className="command-feed-item" key={item.id}><i className="feed-dot feed-dot-change" /><div><strong>Change documented</strong><small>{item.change_summary}</small></div><time>{new Date(item.created_at).toLocaleDateString()}</time></div>)}
+                </div>
+              )}
+            </div>
+            <div className="command-system">
+              <span className="eyebrow">SYSTEM STATUS</span>
+              <div className="system-status-line"><i /> <strong>Private workspace</strong><b>ACTIVE</b></div>
+              <div className="system-status-line"><i /> <strong>Evidence vault</strong><b>READY</b></div>
+              <div className="system-status-line"><i /> <strong>Reality Graph</strong><b>{assets.length > 1 ? "AVAILABLE" : "STANDBY"}</b></div>
+              <p>Records are scoped to your signed-in account. AI findings remain reviewable suggestions, not independent verification.</p>
+            </div>
+          </div>
+        </section>
+      ) : null}
       <div className="workspace-content">
       {!userId ? (
         <section className="panel">
@@ -702,7 +754,7 @@ export default function Home() {
               </select>
             </>}
           </section>
-          <section className="panel reality-graph-panel">
+          <section id="reality-graph" className="panel reality-graph-panel">
             <div className="section-heading"><span className="eyebrow">CONNECTED CONTEXT</span><h2>Reality Graph</h2><p>Connect this passport to other things in your private workspace. These links describe relationships; they do not independently verify them.</p></div>
             {assets.length >= 2 ? <div className="relationship-discovery">
               <div><span className="eyebrow">AI-ASSISTED DISCOVERY</span><h3>Find possible connections</h3><p>AI reviews passport names, types, and your submitted observation notes. Nothing is linked automatically.</p></div>
@@ -783,7 +835,7 @@ export default function Home() {
             </div>
             <small>Private to your account. Both passports must belong to you.</small>
           </section>
-          <section className="panel trust-center-panel">
+          <section id="trust-center" className="panel trust-center-panel">
             <div className="section-heading"><span className="eyebrow">RECORD PROVENANCE</span><h2>Trust &amp; Verification Center</h2><p>See where each part of this passport's history came from. Different evidence types are kept separate.</p></div>
             <div className="trust-summary-grid">
               <article className="trust-summary owner-source"><span className="trust-icon">01</span><div><strong>{observations.length}</strong><b>Owner-submitted observations</b><small>Notes and media submitted through this account. Submission does not independently verify the claims.</small></div></article>
@@ -801,7 +853,7 @@ export default function Home() {
               </ul>
             </div>
           </section>
-          <section className="panel attestation-panel">
+          <section id="professional-review" className="panel attestation-panel">
             <div className="section-heading"><span className="eyebrow">INDEPENDENT REVIEW WORKFLOW</span><h2>Submit a professional record</h2><p>Record an inspection or service performed by a named professional. The submission remains pending until an authorized independent reviewer verifies it.</p></div>
             <div className="attestation-notice"><strong>Important distinction</strong><p>Submitting a professional's details does not prove their identity, license, credentials, or findings. Do not label this record verified unless the independent review process confirms it.</p></div>
             <div className="attestation-form-grid">
@@ -830,7 +882,7 @@ export default function Home() {
               </article>)}
             </div>
           </section>
-          <section className="panel capture-panel">
+          <section id="capture-observation" className="panel capture-panel">
             <div className="section-heading"><span className="eyebrow">ADD TO YOUR RECORD</span><h2>Capture an observation</h2></div>
             <p>Add photos, video, and notes. Each upload receives a SHA-256 file digest and a server receipt timestamp.</p>
             <label htmlFor="observation-notes">What are we looking at?</label>
@@ -842,7 +894,7 @@ export default function Home() {
             </div>
             <p><button onClick={recordObservation} disabled={busy || !selectedAsset}>Save observation and evidence</button></p>
           </section>
-          <section className="panel compare-panel">
+          <section id="change-intelligence" className="panel compare-panel">
             <div className="section-heading"><span className="eyebrow">CHANGE INTELLIGENCE</span><h2>Reality Delta Engine</h2><p>Compare evidence across time and document what changed.</p></div>
             <p>Choose an earlier and a later observation. Review their saved evidence, then record the change you can actually verify.</p>
             {observations.length < 2 ? <p>At least two saved observations are needed before a comparison can be made.</p> : <>
@@ -892,7 +944,7 @@ export default function Home() {
             </>}
             {changeEvents.length > 0 ? <div className="recorded-changes"><h3>Recorded changes</h3>{changeEvents.map((event) => <article key={event.id} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}><strong>{new Date(event.created_at).toLocaleString()}</strong><p>{event.change_summary}</p><small>Status: {event.status === "user_confirmed" ? "User documented" : event.status}</small></article>)}</div> : null}
           </section>
-          <section className="panel history-panel">
+          <section id="evidence-timeline" className="panel history-panel">
             <div className="section-heading"><span className="eyebrow">PERMANENT RECORD</span><h2>Evidence timeline</h2><p>A chronological record of submitted observations and supporting media.</p></div>
             {observations.length === 0 ? <p>No observations are visible for this passport yet.</p> : observations.map((item) => (
               <article className="timeline-entry" key={item.id}>
