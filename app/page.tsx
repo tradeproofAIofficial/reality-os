@@ -38,6 +38,10 @@ export default function Home() {
   const [observations, setObservations] = useState<Observation[]>([]);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [timelineSearch, setTimelineSearch] = useState("");
+  const [timelineType, setTimelineType] = useState("all");
+  const [timelineFrom, setTimelineFrom] = useState("");
+  const [timelineTo, setTimelineTo] = useState("");
   const [earlierId, setEarlierId] = useState("");
   const [laterId, setLaterId] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
@@ -730,6 +734,21 @@ export default function Home() {
       detail: `${item.verifier_name} · ${item.inspection_date}. Confirm the date; this flag does not establish that the submission is invalid.`
     }))
   ];
+  const timelineEntries = [
+    ...observations.map((item) => ({ id: `observation-${item.id}`, kind: "observation" as const, date: item.server_received_at || item.created_at, title: "Observation recorded", detail: item.notes || "No notes were entered.", observationId: item.id })),
+    ...evidence.map((item) => ({ id: `file-${item.id}`, kind: "file" as const, date: observations.find((obs) => obs.id === item.observation_id)?.server_received_at || observations.find((obs) => obs.id === item.observation_id)?.created_at || "", title: "Evidence uploaded", detail: item.original_filename, observationId: item.observation_id, fileId: item.id })),
+    ...changeEvents.map((item) => ({ id: `change-${item.id}`, kind: "change" as const, date: item.created_at, title: "Change documented", detail: item.change_summary, observationId: item.later_observation_id || item.earlier_observation_id || "" })),
+    ...attestations.map((item) => ({ id: `review-${item.id}`, kind: "review" as const, date: item.submitted_at, title: "Professional review submitted", detail: `${item.verifier_name} · ${item.organization_name} · ${item.status.replaceAll("_", " ")}`, observationId: "" }))
+  ].filter((item) => {
+    const stamp = Date.parse(item.date);
+    if (!Number.isFinite(stamp)) return false;
+    const day = new Date(stamp).toISOString().slice(0, 10);
+    if (timelineFrom && day < timelineFrom) return false;
+    if (timelineTo && day > timelineTo) return false;
+    if (timelineType !== "all" && item.kind !== timelineType) return false;
+    const query = timelineSearch.trim().toLowerCase();
+    return !query || item.title.toLowerCase().includes(query) || item.detail.toLowerCase().includes(query);
+  }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   const evidenceChecklist = [
     { label: "At least one observation recorded", done: observations.length > 0, detail: `${observations.length} observation(s)` },
     { label: "Observations include written notes", done: observations.length > 0 && observationsWithNotes === observations.length, detail: `${observationsWithNotes} of ${observations.length} with notes` },
@@ -1109,26 +1128,35 @@ export default function Home() {
             {changeEvents.length > 0 ? <div className="recorded-changes"><h3>Recorded changes</h3>{changeEvents.map((event) => <article key={event.id} style={{ borderTop: "1px solid #334155", paddingTop: 10, marginTop: 10 }}><strong>{new Date(event.created_at).toLocaleString()}</strong><p>{event.change_summary}</p><small>Status: {event.status === "user_confirmed" ? "User documented" : event.status}</small></article>)}</div> : null}
           </section>
           <section id="evidence-timeline" className="panel history-panel">
-            <div className="section-heading"><span className="eyebrow">PERMANENT RECORD</span><h2>Evidence timeline</h2><p>A chronological record of submitted observations and supporting media.</p></div>
-            {observations.length === 0 ? <p>No observations are visible for this passport yet.</p> : observations.map((item) => (
-              <article className="timeline-entry" key={item.id}>
-                <strong>{new Date(item.server_received_at || item.created_at).toLocaleString()}</strong>
-                <p>{item.notes || "No details entered."}</p>
-                <div className="grid">
-                  {evidence.filter((file) => file.observation_id === item.id).map((file) => (
-                    <div key={file.id}>
-                      {file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} style={{ width: "100%", maxWidth: 220, borderRadius: 10 }} /></a> : null}
-                      {file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls style={{ width: "100%", maxWidth: 300, borderRadius: 10 }} /> : null}
-                      <small>{file.original_filename}</small>
-                      <div className="integrity-row"><span className={`integrity-status integrity-${integrityChecks[file.id] || (file.sha256_hex ? "unchecked" : "missing")}`}>{integrityLabel(file)}</span><button type="button" onClick={() => verifyEvidenceIntegrity(file)} disabled={integrityChecks[file.id] === "checking" || !file.sha256_hex || !file.signedUrl}>Verify file integrity</button></div>
-                      {file.sha256_hex ? <small className="hash-display">SHA-256 · {file.sha256_hex}</small> : null}
-                      {file.byte_size !== null ? <small>{(file.byte_size / 1024 / 1024).toFixed(2)} MB</small> : null}
-                    </div>
-                  ))}
+            <div className="section-heading"><span className="eyebrow">PERMANENT RECORD</span><h2>Unified evidence timeline</h2><p>Search and filter submitted observations, uploaded evidence, documented changes, and professional review submissions.</p></div>
+            <div className="timeline-filters">
+              <input aria-label="Search timeline" value={timelineSearch} onChange={(e) => setTimelineSearch(e.target.value)} placeholder="Search notes, filenames, changes, reviewers..." />
+              <select aria-label="Filter timeline type" value={timelineType} onChange={(e) => setTimelineType(e.target.value)}>
+                <option value="all">All record types</option><option value="observation">Observations</option><option value="file">Evidence files</option><option value="change">Documented changes</option><option value="review">Professional reviews</option>
+              </select>
+              <div><label htmlFor="timeline-from">From</label><input id="timeline-from" type="date" value={timelineFrom} onChange={(e) => setTimelineFrom(e.target.value)} /></div>
+              <div><label htmlFor="timeline-to">To</label><input id="timeline-to" type="date" value={timelineTo} onChange={(e) => setTimelineTo(e.target.value)} /></div>
+              <button type="button" onClick={() => { setTimelineSearch(""); setTimelineType("all"); setTimelineFrom(""); setTimelineTo(""); }}>Clear filters</button>
+            </div>
+            <div className="timeline-result-count">{timelineEntries.length} matching record(s) · newest first</div>
+            {timelineEntries.length === 0 ? <p>No timeline records match these filters.</p> : <div className="unified-timeline">{timelineEntries.map((entry) => {
+              const file = entry.kind === "file" ? evidence.find((item) => item.id === entry.fileId) : undefined;
+              return <article className="unified-timeline-entry" key={entry.id}>
+                <div className={`timeline-kind timeline-kind-${entry.kind}`}>{entry.kind === "file" ? "FILE" : entry.kind === "change" ? "CHANGE" : entry.kind === "review" ? "REVIEW" : "OBSERVATION"}</div>
+                <div className="unified-timeline-content">
+                  <time dateTime={entry.date}>{new Date(entry.date).toLocaleString()}</time>
+                  <strong>{entry.title}</strong><p>{entry.detail}</p>
+                  {file ? <div className="timeline-file-preview">
+                    {file.signedUrl && file.mime_type.startsWith("image/") ? <a href={file.signedUrl} target="_blank" rel="noreferrer"><img src={file.signedUrl} alt={file.original_filename} /></a> : null}
+                    {file.signedUrl && file.mime_type.startsWith("video/") ? <video src={file.signedUrl} controls /> : null}
+                    <small>{file.mime_type} · {file.byte_size !== null ? `${(file.byte_size / 1024 / 1024).toFixed(2)} MB` : "Size unavailable"}</small>
+                    <div className="integrity-row"><span className={`integrity-status integrity-${integrityChecks[file.id] || (file.sha256_hex ? "unchecked" : "missing")}`}>{integrityLabel(file)}</span><button type="button" onClick={() => verifyEvidenceIntegrity(file)} disabled={integrityChecks[file.id] === "checking" || !file.sha256_hex || !file.signedUrl}>Verify file integrity</button></div>
+                    {file.sha256_hex ? <small className="hash-display">SHA-256 · {file.sha256_hex}</small> : null}
+                  </div> : null}
+                  {entry.observationId ? <button type="button" className="timeline-jump" onClick={() => { setEarlierId(entry.observationId); document.getElementById("change-intelligence")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Use observation in comparison</button> : null}
                 </div>
-                {evidence.filter((file) => file.observation_id === item.id).length === 0 ? <small>No media attached to this observation.</small> : null}
-              </article>
-            ))}
+              </article>;
+            })}</div>}
           </section>
         </>
       )}
