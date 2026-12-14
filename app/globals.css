@@ -749,3 +749,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .assistant-thinking{display:flex;align-items:center;gap:10px;color:#9dc7e8;font-size:11px}
 .assistant-disclaimer{display:block;margin-top:12px;color:#7893ad;font-size:9px;line-height:1.5}
 @media(max-width:560px){.assistant-head{align-items:flex-start}.assistant-ready{font-size:7px;padding:6px}.assistant-compose{flex-direction:column}.assistant-compose button{min-height:42px}.assistant-suggestions button{flex:1 1 100%;text-align:left}}
+
+.assistant-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:13px;padding-top:12px;border-top:1px solid rgba(58,170,255,.16)}
+.assistant-actions button{padding:9px 12px;border:1px solid rgba(75,205,255,.48);border-radius:7px;color:#071626;background:linear-gradient(120deg,#36baff,#70e5ff);font-size:9px;font-weight:900;letter-spacing:.07em;cursor:pointer}
+.assistant-actions small{color:#83a4c2;font-size:9px;line-height:1.5}
