@@ -809,3 +809,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .timeline-jump{justify-self:start;margin-top:5px}
 @media(max-width:800px){.timeline-filters{grid-template-columns:1fr 1fr}.timeline-filters>input:first-child{grid-column:1/-1}.timeline-filters button{min-height:38px}}
 @media(max-width:480px){.timeline-filters{grid-template-columns:1fr}.timeline-filters>input:first-child{grid-column:auto}.unified-timeline-entry{gap:9px;padding:10px}.timeline-kind{flex-basis:66px;font-size:8px}}
+
+
+/* Bitcoin intelligence and ensemble diagnostics */
+.btc-data-panel{margin-bottom:18px;border-color:rgba(38,185,255,.3)}
+.btc-data-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:20px}
+.btc-data-grid>div,.btc-confidence-grid>div{display:flex;flex-direction:column;gap:7px;min-width:0;padding:14px;border:1px solid rgba(39,178,255,.19);border-radius:10px;background:rgba(1,10,24,.62)}
+.btc-data-grid span,.btc-confidence-grid span{color:#77b8df;font-size:8px;font-weight:850;letter-spacing:.1em}
+.btc-data-grid strong{overflow-wrap:anywhere;color:#e2f8ff;font-size:17px;font-variant-numeric:tabular-nums}
+.btc-data-grid small{color:#77d9ff;font-size:9px}
+.btc-confidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:18px}
+.btc-confidence-grid strong{color:#bcefff;font-size:17px;overflow-wrap:anywhere}
+@media(max-width:800px){.btc-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.btc-data-grid{grid-template-columns:1fr}.btc-confidence-grid{grid-template-columns:1fr}}
