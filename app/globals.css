@@ -822,3 +822,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .btc-confidence-grid strong{color:#bcefff;font-size:17px;overflow-wrap:anywhere}
 @media(max-width:800px){.btc-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.btc-data-grid{grid-template-columns:1fr}.btc-confidence-grid{grid-template-columns:1fr}}
+
+
+.btc-journal{display:grid;gap:0;margin-top:18px}
+.btc-journal>div{display:grid;grid-template-columns:minmax(130px,1fr) auto;gap:5px 14px;padding:12px 2px;border-top:1px solid rgba(39,178,255,.15)}
+.btc-journal>div>span{color:#9ab5cf;font-size:10px}
+.btc-journal>div>strong{color:#c8f2ff;font-size:11px}
+.btc-journal>div>small{grid-column:1/-1;color:#7e9dbb;font-size:9px}
+@media(max-width:520px){.btc-journal>div{grid-template-columns:1fr auto}}
