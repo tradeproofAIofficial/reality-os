@@ -587,7 +587,7 @@ export default function Home() {
       if (previousPhotoError) {
         setStatus(`Observation saved, but the previous photo could not be checked: ${previousPhotoError.message}`);
       } else if (previousPhotos?.length) {
-        const { error: queueError } = await supabase.from("ai_analysis_jobs").upsert({
+        const { data: queuedJob, error: queueError } = await supabase.from("ai_analysis_jobs").upsert({
           owner_id: userId,
           asset_id: selectedAsset,
           earlier_observation_id: previousObservationId,
@@ -595,19 +595,29 @@ export default function Home() {
           job_type: "visual_comparison",
           status: "queued",
           idempotency_key: `${observation.id}:visual_comparison`
-        }, { onConflict: "later_observation_id,job_type", ignoreDuplicates: true });
+        }, { onConflict: "later_observation_id,job_type", ignoreDuplicates: true }).select("id").maybeSingle();
         if (queueError) {
           setStatus(`Observation saved, but its AI review could not be queued: ${queueError.message}`);
         } else {
-          setStatus("Observation saved. Starting its queued AI review...");
-          try {
-            const { data: sessionData } = await supabase.auth.getSession();
-            const accessToken = sessionData.session?.access_token;
-            if (accessToken) {
-              const workerResponse = await fetch("/api/ai-worker", {
-                method: "POST",
-                headers: { Authorization: `Bearer ${accessToken}` }
-              });
+          const jobId = queuedJob?.id;
+          if (!jobId) {
+            const { data: existingJob, error: lookupError } = await supabase.from("ai_analysis_jobs")
+              .select("id").eq("idempotency_key", `${observation.id}:visual_comparison`).maybeSingle();
+            if (lookupError || !existingJob?.id) {
+              setStatus("Observation saved, but its queued AI review could not be located.");
+              setBusy(false);
+              return;
+            }
+            setStatus("Observation saved. Starting its queued AI review...");
+            try {
+              const { data: sessionData } = await supabase.auth.getSession();
+              const accessToken = sessionData.session?.access_token;
+              if (accessToken) {
+                const workerResponse = await fetch("/api/ai-worker", {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+                  body: JSON.stringify({ jobId: existingJob.id })
+                });
               const workerResult = await workerResponse.json();
               if (workerResponse.ok && workerResult.status === "completed") {
                 setStatus("Observation saved. Automatic AI review is complete and the report is in Recorded Changes.");
