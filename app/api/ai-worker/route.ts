@@ -69,10 +69,20 @@ export async function GET(request: NextRequest) {
   return processOne(request);
 }
 export async function POST(request: NextRequest) {
-  return processOne(request);
+  let jobId: string | null = null;
+  try {
+    const body = await request.json();
+    if (body && typeof body.jobId === "string") jobId = body.jobId;
+  } catch {
+    return NextResponse.json({ error: "A valid AI job ID is required." }, { status: 400 });
+  }
+  if (!jobId || !/^[0-9a-f-]{36}$/i.test(jobId)) {
+    return NextResponse.json({ error: "A valid AI job ID is required." }, { status: 400 });
+  }
+  return processOne(request, jobId);
 }
 
-async function processOne(request: NextRequest) {
+async function processOne(request: NextRequest, requestedJobId: string | null = null) {
   const auth = await authorized(request);
   if (!auth.ok) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
@@ -80,7 +90,10 @@ async function processOne(request: NextRequest) {
   try { admin = serviceClient(); }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Worker configuration error." }, { status: 503 }); }
 
-  const { data: claimed, error: claimError } = await admin.rpc("claim_next_ai_analysis_job", { p_owner_id: auth.ownerId });
+  const { data: claimed, error: claimError } = await admin.rpc("claim_next_ai_analysis_job", {
+    p_owner_id: auth.ownerId,
+    p_job_id: requestedJobId
+  });
   if (claimError) return NextResponse.json({ error: claimError.message }, { status: 500 });
   const job = Array.isArray(claimed) ? claimed[0] : claimed;
   if (!job) return NextResponse.json({ processed: false, message: "No queued AI jobs are ready." });
