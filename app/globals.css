@@ -753,3 +753,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .assistant-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:13px;padding-top:12px;border-top:1px solid rgba(58,170,255,.16)}
 .assistant-actions button{padding:9px 12px;border:1px solid rgba(75,205,255,.48);border-radius:7px;color:#071626;background:linear-gradient(120deg,#36baff,#70e5ff);font-size:9px;font-weight:900;letter-spacing:.07em;cursor:pointer}
 .assistant-actions small{color:#83a4c2;font-size:9px;line-height:1.5}
+
+.evidence-readiness{margin:22px 0;padding:22px;border:1px solid rgba(45,160,255,.24);background:linear-gradient(145deg,rgba(5,20,42,.96),rgba(4,10,24,.98));border-radius:16px;box-shadow:0 0 32px rgba(0,120,255,.08)}
+.readiness-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.readiness-stats>div{padding:13px;border:1px solid rgba(87,165,255,.18);border-radius:10px;background:rgba(20,54,92,.22)}
+.readiness-stats strong{display:block;color:#72d7ff;font-size:22px;line-height:1.2}
+.readiness-stats span{display:block;margin-top:5px;color:#8daac8;font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.readiness-checklist{display:grid;gap:8px}
+.readiness-item{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid rgba(96,143,194,.14);border-radius:9px;background:rgba(5,15,30,.58)}
+.readiness-dot{display:grid;place-items:center;flex:0 0 23px;width:23px;height:23px;border-radius:50%;background:rgba(255,180,65,.13);color:#ffc36c;font-size:12px;font-weight:900}
+.readiness-dot.complete{background:rgba(40,220,170,.13);color:#58e8bf}
+.readiness-item>div{display:grid;gap:3px;flex:1;min-width:0}
+.readiness-item strong{color:#dcecff;font-size:12px}
+.readiness-item small{color:#829db9;font-size:10px}
+.readiness-state{color:#ffc36c;font-size:9px;font-weight:800;letter-spacing:.06em;text-align:right}
+.readiness-state.complete{color:#58e8bf}
+.readiness-export{margin-top:16px;padding:10px 14px;border:1px solid rgba(60,190,255,.45);border-radius:8px;background:rgba(20,115,190,.16);color:#8fe5ff;font-size:10px;font-weight:800;letter-spacing:.08em;cursor:pointer}
+@media(max-width:640px){.evidence-readiness{padding:15px}.readiness-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.readiness-item{align-items:flex-start;flex-wrap:wrap}.readiness-state{margin-left:34px;text-align:left}}
