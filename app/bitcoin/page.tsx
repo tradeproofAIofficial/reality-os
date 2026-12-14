@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
-type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[] };
+type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[]; confidence: number; expectedMove: number; regime: string; agreement: number };
 type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
@@ -20,9 +20,9 @@ function calcRsi(a: number[], period = 14) {
   const g = avg(d.map(x => Math.max(x, 0))), l = avg(d.map(x => Math.max(-x, 0)));
   return l === 0 ? 100 : 100 - 100 / (1 + g / l);
 }
-function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0): Forecast {
+function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenue = 0, funding = 0): Forecast {
   const closes = candles.map(c => c.close);
-  if (closes.length < 25) return { direction: "SIDEWAYS", up: 34, down: 33, sideways: 33, strength: "LOW", reasons: ["Collecting enough one-minute candles."] };
+  if (closes.length < 25) return { direction: "SIDEWAYS", up: 34, down: 33, sideways: 33, strength: "LOW", reasons: ["Collecting enough one-minute candles."], confidence: 0, expectedMove: 0, regime: "WARMING UP", agreement: 0 };
   const fast = ema(closes.slice(-30), 9), slow = ema(closes.slice(-30), 21);
   const momentum = (closes.at(-1)! / closes.at(-6)! - 1) * 100;
   const rsi = calcRsi(closes), recent = candles.slice(-15);
@@ -36,6 +36,8 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0): Forecast
   score += Math.max(-.7, Math.min(.7, book * 1.4));
   score += Math.max(-.7, Math.min(.7, flow * 1.1));
   score += Math.max(-.6, Math.min(.6, live * 16));
+  score += Math.max(-.35, Math.min(.35, crossVenue * 8));
+  score += Math.max(-.25, Math.min(.25, -funding * 900));
   const direction = score > .45 ? "UP" : score < -.45 ? "DOWN" : "SIDEWAYS";
   const directional = Math.min(78, 38 + Math.abs(score) * 8);
   const sideways = direction === "SIDEWAYS" ? 40 : Math.max(15, 100 - directional);
@@ -43,9 +45,14 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0): Forecast
   let up = direction === "UP" ? remainder : direction === "DOWN" ? Math.max(8, 100 - sideways - remainder) : 30;
   let down = direction === "DOWN" ? remainder : direction === "UP" ? Math.max(8, 100 - sideways - remainder) : 30;
   const total = up + down + sideways;
+  const volatility = avg(recent.map(c => (c.high - c.low) / c.close * 100));
+  const agreement = [fast >= slow ? 1 : -1, momentum >= 0 ? 1 : -1, book >= 0 ? 1 : -1, flow >= 0 ? 1 : -1].filter(v => v === (score >= 0 ? 1 : -1)).length / 4 * 100;
+  const regime = volatility > .18 ? "HIGH VOLATILITY" : Math.abs(drift) > .12 ? "TRENDING" : "RANGE / LOW VOLATILITY";
+  const confidence = Math.min(85, Math.max(0, 50 + Math.abs(score) * 8 + (agreement - 50) * .18));
+  const expectedMove = Math.max(.025, volatility * Math.sqrt(15) * .55);
   return {
     direction, up: Math.round(up / total * 100), down: Math.round(down / total * 100), sideways: Math.round(sideways / total * 100),
-    strength: Math.abs(score) > 2.2 ? "ELEVATED" : Math.abs(score) > 1.1 ? "MODERATE" : "LOW",
+    strength: Math.abs(score) > 2.2 ? "ELEVATED" : Math.abs(score) > 1.1 ? "MODERATE" : "LOW", confidence: Math.round(confidence), expectedMove, regime, agreement: Math.round(agreement),
     reasons: [
       `EMA 9 is ${fast >= slow ? "above" : "below"} EMA 21.`,
       `Five-minute momentum: ${pct(momentum)}.`,
@@ -53,7 +60,9 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0): Forecast
       `${green} of the last 15 candles closed higher than they opened.`,
       `Order-book bid/ask imbalance: ${(book * 100).toFixed(1)}%.`,
       `Aggressive trade-flow imbalance: ${(flow * 100).toFixed(1)}%.`,
-      `Live one-minute price momentum: ${pct(live)}.`
+      `Live one-minute price momentum: ${pct(live)}.`,
+      `Cross-venue price premium: ${pct(crossVenue)}.`,
+      `Futures funding rate: ${(funding * 100).toFixed(4)}%.`
     ]
   };
 }
@@ -90,12 +99,17 @@ export default function BitcoinDesk() {
   const [feedStatus, setFeedStatus] = useState<"CONNECTING" | "LIVE" | "RECONNECTING">("CONNECTING");
   const [bookImbalance, setBookImbalance] = useState(0);
   const [tradeImbalance, setTradeImbalance] = useState(0);
+  const [coinbasePrice, setCoinbasePrice] = useState<number | null>(null);
+  const [binancePrice, setBinancePrice] = useState<number | null>(null);
+  const [fundingRate, setFundingRate] = useState(0);
+  const [derivativesStatus, setDerivativesStatus] = useState("CONNECTING");
   const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
   const [testUpdated, setTestUpdated] = useState<Date | null>(null);
   const [quarterSignal, setQuarterSignal] = useState<Forecast | null>(null);
   const [quarterStart, setQuarterStart] = useState(() => Math.floor(Date.now() / 900000) * 900000);
   const [secondsToNext, setSecondsToNext] = useState(() => Math.ceil((900000 - (Date.now() % 900000)) / 1000));
-  const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0 });
+  const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0, crossVenue: 0, fundingRate: 0 });
+  const crossVenue = price && (coinbasePrice || binancePrice) ? ((((coinbasePrice ?? binancePrice ?? price) + (binancePrice ?? coinbasePrice ?? price)) / 2) / price - 1) * 100 : 0;
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -165,12 +179,18 @@ export default function BitcoinDesk() {
     return () => { stopped = true; if (retry) window.clearTimeout(retry); socket?.close(); };
   }, []);
 
+  useEffect(() => {
+    let stopped=false; let cb:WebSocket|null=null; let bn:WebSocket|null=null;
+    const connect=()=>{ if(stopped)return; try{cb=new WebSocket("wss://ws-feed.exchange.coinbase.com");cb.onopen=()=>cb?.send(JSON.stringify({type:"subscribe",product_ids:["BTC-USD"],channels:["ticker"]}));cb.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="ticker"&&Number(m.price)>0)setCoinbasePrice(Number(m.price));}catch{}};cb.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} try{bn=new WebSocket("wss://stream.binance.com:9443/ws/btcusdt@ticker");bn.onmessage=e=>{try{const m=JSON.parse(e.data);if(Number(m.c)>0)setBinancePrice(Number(m.c));}catch{}};bn.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} };connect();return()=>{stopped=true;cb?.close();bn?.close();};
+  }, []);
+  useEffect(()=>{let stopped=false;const load=async()=>{try{const r=await fetch("https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1",{cache:"no-store"});if(!r.ok)throw new Error();const d=await r.json();if(!stopped&&d?.length){setFundingRate(Number(d[0].fundingRate)||0);setDerivativesStatus("LIVE");}}catch{if(!stopped)setDerivativesStatus("LIMITED");}};load();const t=window.setInterval(load,60000);return()=>{stopped=true;window.clearInterval(t);};},[]);
+
   const liveMomentum = useMemo(() => {
     const recent = liveSamples.filter(x => x.time >= Date.now() - 60000);
     return recent.length > 1 ? (recent.at(-1)!.price / recent[0].price - 1) * 100 : 0;
   }, [liveSamples]);
-  const signal = useMemo(() => makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum), [candles, bookImbalance, tradeImbalance, liveMomentum]);
-  useEffect(() => { forecastInputs.current = { candles, bookImbalance, tradeImbalance, liveMomentum }; }, [candles, bookImbalance, tradeImbalance, liveMomentum]);
+  const signal = useMemo(() => makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate), [candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate]);
+  useEffect(() => { forecastInputs.current = { candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate }; }, [candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate]);
   useEffect(() => {
     let activeWindow = Math.floor(Date.now() / 900000) * 900000;
     const tick = () => {
@@ -181,7 +201,7 @@ export default function BitcoinDesk() {
         activeWindow = nextWindow;
         setQuarterStart(nextWindow);
         const latest = forecastInputs.current;
-        setQuarterSignal(makeForecast(latest.candles, latest.bookImbalance, latest.tradeImbalance, latest.liveMomentum));
+        setQuarterSignal(makeForecast(latest.candles, latest.bookImbalance, latest.tradeImbalance, latest.liveMomentum, latest.crossVenue, latest.fundingRate));
         refresh();
       }
     };
@@ -190,11 +210,12 @@ export default function BitcoinDesk() {
     return () => window.clearInterval(timer);
   }, [refresh]);
   useEffect(() => {
-    if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum));
-  }, [quarterSignal, candles, bookImbalance, tradeImbalance, liveMomentum]);
+    if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate));
+  }, [quarterSignal, candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate]);
   const displayedSignal = quarterSignal ?? signal;
   const quarterEnd = quarterStart + 900000;
   const test = useMemo(() => runBacktest(history), [history]);
+  const priceEnvelope = price !== null ? {low:price*(1-displayedSignal.expectedMove/100),high:price*(1+displayedSignal.expectedMove/100)} : null;
   const change = price !== null && open24 ? (price / open24 - 1) * 100 : null;
   const chart = useMemo(() => {
     if (!candles.length) return "";
@@ -214,6 +235,7 @@ export default function BitcoinDesk() {
         <div><div className="btc-label">BITCOIN / U.S. DOLLAR</div><div className="btc-price">{price === null ? "Loading…" : money(price)}</div><div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since rolling 24-hour open`}</div></div>
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST PRICE UPDATE</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · ticker, trades and order book</small></div>
       </section>
+      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">LIVE SOURCES</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{price?money(price):"—"}</strong><small>{feedStatus}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbasePrice?"LIVE":"CONNECTING"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binancePrice?money(binancePrice):"—"}</strong><small>{binancePrice?"LIVE":"CONNECTING"}</small></div><div><span>FUTURES FUNDING</span><strong>{(fundingRate*100).toFixed(4)}%</strong><small>{derivativesStatus}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
       <section className="btc-grid">
         <article className="btc-panel btc-chart-panel">
           <div className="btc-panel-head"><div><span className="btc-label">PRICE ACTION</span><h2>Last 60 minutes</h2></div><span className="btc-chip">1 MIN CANDLES</span></div>
@@ -225,7 +247,7 @@ export default function BitcoinDesk() {
           <div className="btc-model-note">WINDOW: {new Date(quarterStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} – {new Date(quarterEnd).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · NEXT RESET IN {Math.floor(secondsToNext / 60).toString().padStart(2, "0")}:{(secondsToNext % 60).toString().padStart(2, "0")}</div><div className={`btc-direction ${displayedSignal.direction.toLowerCase()}`}><span>BIAS</span><strong>{displayedSignal.direction}</strong><small>{displayedSignal.strength} SIGNAL STRENGTH</small></div>
           <div className="btc-probabilities"><div><span>UP SCORE</span><strong>{displayedSignal.up}%</strong><i><b style={{width:`${displayedSignal.up}%`}} /></i></div><div><span>DOWN SCORE</span><strong>{displayedSignal.down}%</strong><i><b style={{width:`${displayedSignal.down}%`}} /></i></div><div><span>SIDEWAYS SCORE</span><strong>{displayedSignal.sideways}%</strong><i><b style={{width:`${displayedSignal.sideways}%`}} /></i></div></div>
           <p className="btc-model-note">These are directional model scores, not calibrated probabilities. The directional score is locked for this quarter-hour window and refreshed at :00, :15, :30, and :45; it is not a calibrated probability.</p>
-          <p className="btc-model-note">Window starts on the quarter-hour. Next scheduled refresh: {new Date(quarterEnd).toLocaleTimeString()}.</p>
+          <div className="btc-confidence-grid"><div><span>MODEL CONFIDENCE INDEX</span><strong>{displayedSignal.confidence}%</strong></div><div><span>EXPECTED 15-MIN MOVE</span><strong>±{displayedSignal.expectedMove.toFixed(3)}%</strong></div><div><span>MARKET REGIME</span><strong>{displayedSignal.regime}</strong></div><div><span>MODEL AGREEMENT</span><strong>{displayedSignal.agreement}%</strong></div></div>{priceEnvelope&&<p className="btc-model-note">Indicative volatility envelope: {money(priceEnvelope.low)} – {money(priceEnvelope.high)}. This is not a calibrated probability or guaranteed trading range.</p>}<p className="btc-model-note">Window starts on the quarter-hour. Next scheduled refresh: {new Date(quarterEnd).toLocaleTimeString()}.</p>
         </article>
       </section>
       <section className="btc-panel btc-signals"><div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div><div className="btc-reasons">{displayedSignal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div></section>
