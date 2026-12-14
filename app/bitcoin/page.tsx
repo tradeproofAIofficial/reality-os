@@ -57,7 +57,7 @@ function forecast(candles: Candle[]): Forecast {
 
 export default function BitcoinDesk() {
   const [price, setPrice] = useState<number | null>(null);
-  const [open24, setOpen24] = useState<number | null>(null);
+  const [dailyOpen, setOpen24] = useState<number | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [updated, setUpdated] = useState<Date | null>(null);
   const [error, setError] = useState("");
@@ -94,7 +94,7 @@ export default function BitcoinDesk() {
   }, [refresh]);
 
   const signal = useMemo(() => forecast(candles), [candles]);
-  const change = price !== null && open24 ? (price / open24 - 1) * 100 : null;
+  const change = price !== null && dailyOpen ? (price / dailyOpen - 1) * 100 : null;
   const chart = useMemo(() => {
     if (!candles.length) return "";
     const values = candles.map(c => c.close), min = Math.min(...values), max = Math.max(...values), range = max - min || 1;
@@ -117,7 +117,7 @@ export default function BitcoinDesk() {
         <div>
           <div className="btc-label">BITCOIN / U.S. DOLLAR</div>
           <div className="btc-price">{price === null ? "Loading…" : money(price)}</div>
-          <div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} over 24h`}</div>
+          <div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since daily open`}</div>
         </div>
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> 24 / 7 OPEN</strong><span>LAST UPDATE</span><strong>{updated ? updated.toLocaleTimeString() : "Waiting for feed"}</strong><small>Source: Kraken public market data</small></div>
       </section>
