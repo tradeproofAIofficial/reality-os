@@ -35,7 +35,7 @@ The long-term direction is a permissioned Reality Graph that connects assets and
 | Property maintenance | `/construction/maintenance` | Recurring and one-time maintenance schedules |
 | Owner property sharing | `/construction/share` | Property permissions, evidence history, reports, reminders |
 | Construction pilot guide | `/construction/pilot` | VP Construction onboarding |
-| Professional review | `/review` | Professional attestation review desk |
+| Professional review | `/review` | Professional attestation review desk |\n| Bitcoin Market Desk | `/bitcoin` | Live BTC/USD tracker and heuristic 15-minute outlook |
 
 ## Founding partner pilots
 
