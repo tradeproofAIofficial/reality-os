@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[] };
@@ -92,6 +92,10 @@ export default function BitcoinDesk() {
   const [tradeImbalance, setTradeImbalance] = useState(0);
   const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
   const [testUpdated, setTestUpdated] = useState<Date | null>(null);
+  const [quarterSignal, setQuarterSignal] = useState<Forecast | null>(null);
+  const [quarterStart, setQuarterStart] = useState(() => Math.floor(Date.now() / 900000) * 900000);
+  const [secondsToNext, setSecondsToNext] = useState(() => Math.ceil((900000 - (Date.now() % 900000)) / 1000));
+  const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0 });
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -166,6 +170,27 @@ export default function BitcoinDesk() {
     return recent.length > 1 ? (recent.at(-1)!.price / recent[0].price - 1) * 100 : 0;
   }, [liveSamples]);
   const signal = useMemo(() => makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum), [candles, bookImbalance, tradeImbalance, liveMomentum]);
+  useEffect(() => { forecastInputs.current = { candles, bookImbalance, tradeImbalance, liveMomentum }; }, [candles, bookImbalance, tradeImbalance, liveMomentum]);
+  useEffect(() => {
+    let activeWindow = Math.floor(Date.now() / 900000) * 900000;
+    const tick = () => {
+      const now = Date.now();
+      const nextWindow = Math.floor(now / 900000) * 900000;
+      setSecondsToNext(Math.ceil((nextWindow + 900000 - now) / 1000));
+      if (nextWindow !== activeWindow) {
+        activeWindow = nextWindow;
+        setQuarterStart(nextWindow);
+        const latest = forecastInputs.current;
+        setQuarterSignal(makeForecast(latest.candles, latest.bookImbalance, latest.tradeImbalance, latest.liveMomentum));
+        refresh();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+  const displayedSignal = quarterSignal ?? signal;
+  const quarterEnd = quarterStart + 900000;
   const test = useMemo(() => runBacktest(history), [history]);
   const change = price !== null && open24 ? (price / open24 - 1) * 100 : null;
   const chart = useMemo(() => {
@@ -180,7 +205,7 @@ export default function BitcoinDesk() {
         <a className="btc-brand" href="/">REALITY OS <span>/ MARKET DESK</span></a>
         <div className="btc-live"><i /> {feedStatus === "LIVE" ? "LIVE WEBSOCKET" : feedStatus} <button onClick={refresh} disabled={busy}>{busy ? "UPDATING…" : "REFRESH"}</button></div>
       </header>
-      <div className="btc-heading"><div className="btc-eyebrow">DIGITAL ASSET INTELLIGENCE</div><h1>Bitcoin <em>Market Desk</em></h1><p>Live BTC/USD monitoring and a rolling 15-minute directional outlook.</p></div>
+      <div className="btc-heading"><div className="btc-eyebrow">DIGITAL ASSET INTELLIGENCE</div><h1>Bitcoin <em>Market Desk</em></h1><p>Live BTC/USD monitoring with clock-aligned 15-minute prediction windows.</p></div>
       {error && <div className="btc-error">{error} — retrying automatically.</div>}
       <section className="btc-price-card">
         <div><div className="btc-label">BITCOIN / U.S. DOLLAR</div><div className="btc-price">{price === null ? "Loading…" : money(price)}</div><div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since rolling 24-hour open`}</div></div>
@@ -193,14 +218,14 @@ export default function BitcoinDesk() {
           <div className="btc-chart-foot"><span>60 one-minute candles</span><span>OHLC refreshes every 60 seconds</span></div>
         </article>
         <article className="btc-panel btc-predict-panel">
-          <div className="btc-panel-head"><div><span className="btc-label">MODEL OUTLOOK</span><h2>Next 15 minutes</h2></div><span className="btc-chip">LIVE SIGNAL</span></div>
-          <div className={`btc-direction ${signal.direction.toLowerCase()}`}><span>BIAS</span><strong>{signal.direction}</strong><small>{signal.strength} SIGNAL STRENGTH</small></div>
-          <div className="btc-probabilities"><div><span>UP SCORE</span><strong>{signal.up}%</strong><i><b style={{width:`${signal.up}%`}} /></i></div><div><span>DOWN SCORE</span><strong>{signal.down}%</strong><i><b style={{width:`${signal.down}%`}} /></i></div><div><span>SIDEWAYS SCORE</span><strong>{signal.sideways}%</strong><i><b style={{width:`${signal.sideways}%`}} /></i></div></div>
-          <p className="btc-model-note">These are directional model scores, not calibrated probabilities. The outlook is recalculated as live market inputs change; no accuracy is assumed.</p>
-          <p className="btc-model-note">Signal generated: {lastTick ? lastTick.toLocaleTimeString() : "Waiting for live tick"} · horizon: 15 minutes.</p>
+          <div className="btc-panel-head"><div><span className="btc-label">MODEL OUTLOOK</span><h2>Quarter-hour forecast</h2></div><span className="btc-chip">FIXED 15-MIN WINDOW</span></div>
+          <div className="btc-model-note">WINDOW: {new Date(quarterStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} – {new Date(quarterEnd).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · NEXT RESET IN {Math.floor(secondsToNext / 60).toString().padStart(2, "0")}:{(secondsToNext % 60).toString().padStart(2, "0")}</div><div className={`btc-direction ${displayedSignal.direction.toLowerCase()}`}><span>BIAS</span><strong>{displayedSignal.direction}</strong><small>{displayedSignal.strength} SIGNAL STRENGTH</small></div>
+          <div className="btc-probabilities"><div><span>UP SCORE</span><strong>{displayedSignal.up}%</strong><i><b style={{width:`${displayedSignal.up}%`}} /></i></div><div><span>DOWN SCORE</span><strong>{displayedSignal.down}%</strong><i><b style={{width:`${displayedSignal.down}%`}} /></i></div><div><span>SIDEWAYS SCORE</span><strong>{displayedSignal.sideways}%</strong><i><b style={{width:`${displayedSignal.sideways}%`}} /></i></div></div>
+          <p className="btc-model-note">These are directional model scores, not calibrated probabilities. The directional score is locked for this quarter-hour window and refreshed at :00, :15, :30, and :45; it is not a calibrated probability.</p>
+          <p className="btc-model-note">Window starts on the quarter-hour. Next scheduled refresh: {new Date(quarterEnd).toLocaleTimeString()}.</p>
         </article>
       </section>
-      <section className="btc-panel btc-signals"><div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div><div className="btc-reasons">{signal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div></section>
+      <section className="btc-panel btc-signals"><div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div><div className="btc-reasons">{displayedSignal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div></section>
       <section className="btc-panel btc-backtest">
         <div className="btc-panel-head"><div><span className="btc-label">HISTORICAL VALIDATION</span><h2>15-minute backtest</h2></div><span className="btc-chip">KRAKEN 1-MIN DATA</span></div>
         <p className="btc-model-note">Walk-forward simulation: each signal uses only candles available at that point, then checks the price 15 minutes later. Neutral signals are excluded from directional accuracy.</p>
