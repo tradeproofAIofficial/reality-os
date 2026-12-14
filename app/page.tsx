@@ -187,7 +187,15 @@ export default function Home() {
     finally { setAssistantBusy(false); }
   }
 
-  function useAssistantAsObservationDraft() {\n    if (!assistantReply || !selectedAsset) return;\n    setNotes((current) => current.trim() ? `${current.trim()}\\n\\nAI-assisted draft (review before saving):\\n${assistantReply.slice(0, 3500)}` : assistantReply.slice(0, 3500));\n    setStatus("Draft copied into the observation editor. Review and edit it before saving.");\n  }\n\n  async function submitProfessionalAttestation() {
+  function useAssistantAsObservationDraft() {
+    if (!assistantReply || !selectedAsset) return;
+    setNotes((current) => current.trim()
+      ? `${current.trim()}\n\nAI-assisted draft (review before saving):\n${assistantReply.slice(0, 3500)}`
+      : assistantReply.slice(0, 3500));
+    setStatus("Draft copied into the observation editor. Review and edit it before saving.");
+  }
+
+  async function submitProfessionalAttestation() {
     if (!supabase || !userId || !selectedAsset) return;
     if (verifierName.trim().length < 2 || organizationName.trim().length < 2 || inspectionScope.trim().length < 5 || !inspectionDate) {
       setStatus("Enter the professional's name, organization, inspection date, and scope.");
