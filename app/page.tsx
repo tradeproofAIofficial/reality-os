@@ -67,51 +67,7 @@ export default function Home() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUserId(session?.user.id ?? null);
     });
-    const selectedPassport = assets.find((asset) => asset.id === selectedAsset);
-  const observationsWithNotes = observations.filter((item) => Boolean(item.notes?.trim())).length;
-  const filesWithHashes = evidence.filter((file) => Boolean(file.sha256_hex)).length;
-  const observationsWithMedia = new Set(evidence.map((file) => file.observation_id)).size;
-  const evidenceChecklist = [
-    { label: "At least one observation recorded", done: observations.length > 0, detail: `${observations.length} observation(s)` },
-    { label: "Observations include written notes", done: observations.length > 0 && observationsWithNotes === observations.length, detail: `${observationsWithNotes} of ${observations.length} with notes` },
-    { label: "At least one media file attached", done: evidence.length > 0, detail: `${evidence.length} file(s)` },
-    { label: "Uploaded files have SHA-256 fingerprints", done: evidence.length > 0 && filesWithHashes === evidence.length, detail: `${filesWithHashes} of ${evidence.length} fingerprinted` },
-    { label: "At least one change entry documented", done: changeEvents.length > 0, detail: `${changeEvents.length} change record(s)` },
-    { label: "Professional review submitted", done: attestations.length > 0, detail: `${attestations.length} review record(s)` }
-  ];
-  function downloadPassportSummary() {
-    if (!selectedPassport) return;
-    const lines = [
-      "REALITY OS — PASSPORT EVIDENCE SUMMARY",
-      `Passport: ${selectedPassport.name}`,
-      `Type: ${selectedPassport.asset_type}`,
-      `Generated: ${new Date().toLocaleString()}`,
-      "",
-      "RECORD COUNTS",
-      `Observations: ${observations.length}`,
-      `Observations with notes: ${observationsWithNotes}`,
-      `Evidence files: ${evidence.length}`,
-      `Files with stored SHA-256 fingerprints: ${filesWithHashes}`,
-      `Observations with media: ${observationsWithMedia}`,
-      `Recorded changes: ${changeEvents.length}`,
-      `Professional review records: ${attestations.length}`,
-      "",
-      "EVIDENCE CHECKLIST",
-      ...evidenceChecklist.map((item) => `${item.done ? "[PRESENT]" : "[MISSING / INCOMPLETE]"} ${item.label} — ${item.detail}`),
-      "",
-      "LIMITATIONS",
-      "This summary reports the records currently loaded in REALITY OS. A stored SHA-256 fingerprint is not proof that a file was recently re-verified. Submitted observations and professional review records are not independently authenticated by this summary.",
-    ];
-    const blob = new Blob([lines.join("\\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `reality-os-${selectedPassport.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "passport"}-summary.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return () => listener.subscription.unsubscribe();
+    return () => listener.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -729,6 +685,50 @@ export default function Home() {
       }
     }
     setBusy(false);
+  }
+
+  const selectedPassport = assets.find((asset) => asset.id === selectedAsset);
+  const observationsWithNotes = observations.filter((item) => Boolean(item.notes?.trim())).length;
+  const filesWithHashes = evidence.filter((file) => Boolean(file.sha256_hex)).length;
+  const observationsWithMedia = new Set(evidence.map((file) => file.observation_id)).size;
+  const evidenceChecklist = [
+    { label: "At least one observation recorded", done: observations.length > 0, detail: `${observations.length} observation(s)` },
+    { label: "Observations include written notes", done: observations.length > 0 && observationsWithNotes === observations.length, detail: `${observationsWithNotes} of ${observations.length} with notes` },
+    { label: "At least one media file attached", done: evidence.length > 0, detail: `${evidence.length} file(s)` },
+    { label: "Uploaded files have SHA-256 fingerprints", done: evidence.length > 0 && filesWithHashes === evidence.length, detail: `${filesWithHashes} of ${evidence.length} fingerprinted` },
+    { label: "At least one change entry documented", done: changeEvents.length > 0, detail: `${changeEvents.length} change record(s)` },
+    { label: "Professional review submitted", done: attestations.length > 0, detail: `${attestations.length} review record(s)` }
+  ];
+  function downloadPassportSummary() {
+    if (!selectedPassport) return;
+    const lines = [
+      "REALITY OS — PASSPORT EVIDENCE SUMMARY",
+      `Passport: ${selectedPassport.name}`,
+      `Type: ${selectedPassport.asset_type}`,
+      `Generated: ${new Date().toLocaleString()}`,
+      "",
+      "RECORD COUNTS",
+      `Observations: ${observations.length}`,
+      `Observations with notes: ${observationsWithNotes}`,
+      `Evidence files: ${evidence.length}`,
+      `Files with stored SHA-256 fingerprints: ${filesWithHashes}`,
+      `Observations with media: ${observationsWithMedia}`,
+      `Recorded changes: ${changeEvents.length}`,
+      `Professional review records: ${attestations.length}`,
+      "",
+      "EVIDENCE CHECKLIST",
+      ...evidenceChecklist.map((item) => `${item.done ? "[PRESENT]" : "[MISSING / INCOMPLETE]"} ${item.label} — ${item.detail}`),
+      "",
+      "LIMITATIONS",
+      "This summary reports the records currently loaded in REALITY OS. A stored SHA-256 fingerprint is not proof that a file was recently re-verified. Submitted observations and professional review records are not independently authenticated by this summary.",
+    ];
+    const blob = new Blob([lines.join("\\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `reality-os-${selectedPassport.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "passport"}-summary.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
