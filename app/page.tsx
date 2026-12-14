@@ -57,6 +57,9 @@ export default function Home() {
   const [inspectionScope, setInspectionScope] = useState("");
   const [inspectionFindings, setInspectionFindings] = useState("");
   const [attestationDocument, setAttestationDocument] = useState<File | null>(null);
+  const [assistantInput, setAssistantInput] = useState("");
+  const [assistantReply, setAssistantReply] = useState("");
+  const [assistantBusy, setAssistantBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -157,6 +160,32 @@ export default function Home() {
       });
     return () => { cancelled = true; };
   }, [userId, selectedAsset]);
+
+  async function askCommandAssistant(question?: string) {
+    const prompt = (question ?? assistantInput).trim();
+    if (!prompt || assistantBusy) return;
+    if (!userId || !supabase) { setAssistantReply("Sign in to use your private workspace assistant."); return; }
+    setAssistantBusy(true); setAssistantReply("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/command-assistant", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ message: prompt, workspace: {
+          passportCount: assets.length, selectedPassport: assets.find((asset) => asset.id === selectedAsset)?.name ?? null,
+          selectedType: assets.find((asset) => asset.id === selectedAsset)?.asset_type ?? null,
+          observationCount: observations.length, recordedChangeCount: changeEvents.length, relationshipCount: realityLinks.length,
+          recentObservations: observations.slice(0, 5).map((item) => ({ notes: item.notes, date: item.server_received_at || item.created_at })),
+          recentChanges: changeEvents.slice(0, 3).map((item) => ({ summary: item.change_summary, date: item.created_at }))
+        } })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Assistant request failed.");
+      setAssistantReply(result.reply || "I couldn't generate a response. Please try again."); setAssistantInput("");
+    } catch (error) { setAssistantReply(error instanceof Error ? error.message : "Assistant is temporarily unavailable."); }
+    finally { setAssistantBusy(false); }
+  }
 
   async function submitProfessionalAttestation() {
     if (!supabase || !userId || !selectedAsset) return;
@@ -671,6 +700,25 @@ export default function Home() {
         </section>
       ) : null}
       {userId ? (
+        {userId ? (
+        <section className="command-assistant" id="command-assistant">
+          <div className="assistant-head"><div className="assistant-orb"><span>✦</span></div>
+            <div><span className="eyebrow">REALITY OS INTELLIGENCE</span><h2>Command Assistant <span>AI</span></h2><p>Ask about your workspace, records, and how to use REALITY OS.</p></div>
+            <span className="assistant-ready"><i /> READY</span>
+          </div>
+          <div className="assistant-suggestions">
+            <button type="button" onClick={() => void askCommandAssistant("Give me a concise overview of my workspace and what I should do next.")} disabled={assistantBusy}>Workspace overview</button>
+            <button type="button" onClick={() => void askCommandAssistant("How do I create a useful evidence-backed history for an asset?")} disabled={assistantBusy}>Build an evidence history</button>
+            <button type="button" onClick={() => void askCommandAssistant("Explain how the Reality Graph works and how I should use it.")} disabled={assistantBusy}>Explain Reality Graph</button>
+          </div>
+          <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); void askCommandAssistant(); }}>
+            <input aria-label="Ask REALITY OS" value={assistantInput} onChange={(event) => setAssistantInput(event.target.value)} placeholder="Ask REALITY OS anything..." maxLength={1200} disabled={assistantBusy}/>
+            <button type="submit" disabled={assistantBusy || !assistantInput.trim()}>{assistantBusy ? "THINKING…" : "ASK AI ↗"}</button>
+          </form>
+          {assistantBusy ? <div className="assistant-response assistant-thinking"><i/> Reviewing your workspace context…</div> : null}
+          {assistantReply ? <div className="assistant-response"><span className="eyebrow">ASSISTANT RESPONSE</span><p>{assistantReply}</p></div> : <small className="assistant-disclaimer">Workspace context is limited to the selected passport and recent records. AI responses can be wrong; verify important details.</small>}
+        </section>
+      ) : null}
         <section className="command-center" aria-label="Command center">
           <div className="command-center-top">
             <div>
