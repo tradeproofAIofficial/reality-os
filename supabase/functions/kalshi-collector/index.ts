@@ -69,7 +69,7 @@ Deno.serve(async (req:Request) => {
   const started=Date.now();
   try {
     const [marketPayload,krakenOhlc,krakenBook,krakenTrades,coinbase,bitstamp,fundingPayload]=await Promise.all([
-      getJson("https://external-api.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&status=open&limit=100"),
+      getJson("https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&status=open&limit=100"),
       getJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1"),
       getJson("https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=10"),
       getJson("https://api.kraken.com/0/public/Trades?pair=XBTUSD"),
@@ -151,7 +151,7 @@ Deno.serve(async (req:Request) => {
     let settled=0;
     const results=await Promise.all(tickers.map(async ticker=>{
       try{
-        const payload=await getJson("https://external-api.kalshi.com/trade-api/v2/markets/"+encodeURIComponent(ticker));
+        const payload=await getJson("https://api.elections.kalshi.com/trade-api/v2/markets/"+encodeURIComponent(ticker));
         const m=payload.market??payload.data?.market??payload.data??payload;
         const result=String(m.result??m.outcome??"").toLowerCase();
         if(result!=="yes"&&result!=="no"&&result!=="void")return null;
