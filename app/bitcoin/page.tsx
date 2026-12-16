@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[]; confidence: number; expectedMove: number; regime: string; agreement: number };
-type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
+type TestResult = { tested: number; correct: number; accuracy: number; baselineCorrect:number; baselineAccuracy:number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
 type KalshiMarket = { ticker:string; eventTicker:string; title:string; subtitle:string; status:string; openTime:string; closeTime:string; floorStrike:number|null; capStrike:number|null; strikeType:string; yesBid:number; yesAsk:number; noBid:number; noAsk:number; lastPrice:number; volume:number; volume24h:number; openInterest:number; rules:string; result?:string };
 type KalshiRecord = { ticker:string; eventTicker:string; captureKey:string; horizonLabel:string; remainingSeconds:number; title:string; capturedAt:number; closeTime:string; entrySpot:number; strike:number|null; capStrike:number|null; rawModelYes:number; modelYes:number; marketYes:number|null; confidence:number; result?:"yes"|"no"|"void"; settledAt?:number };
 
@@ -121,14 +121,15 @@ function calibrateKalshiProbability(raw:number,horizon:string,eventTicker:string
 
 function runBacktest(data: Candle[]): TestResult {
   const horizon = 15, warmup = 60;
-  let tested = 0, correct = 0, up = 0, down = 0, neutral = 0, flatActual = 0, opportunities = 0;
-  for (let i = warmup; i + horizon < data.length; i += 3) {
+  let tested = 0, correct = 0, baselineCorrect=0, up = 0, down = 0, neutral = 0, flatActual = 0, opportunities = 0;
+  // Non-overlapping 15-minute test windows prevent the same future move from being counted repeatedly.
+  for (let i = warmup; i + horizon - 1 < data.length; i += horizon) {
     const window = data.slice(Math.max(0, i - 60), i);
     const signal = makeForecast(window);
     if (signal.direction === "SIDEWAYS") { neutral++; continue; }
     opportunities++;
-    const entry = data[i].close;
-    const future = data[i + horizon].close;
+    const entry = data[i - 1].close;
+    const future = data[i + horizon - 1].close;
     const actual = (future / entry - 1) * 100;
     const recentRanges = window.slice(-20).map(c => (c.high - c.low) / c.close * 100);
     const noiseFloor = Math.max(0.025, avg(recentRanges) * 0.12);
@@ -136,8 +137,12 @@ function runBacktest(data: Candle[]): TestResult {
     tested++;
     if (signal.direction === "UP") { up++; if (actual > noiseFloor) correct++; }
     else { down++; if (actual < -noiseFloor) correct++; }
+    // Benchmark prior-15-minute momentum on the exact same scored cases.
+    const priorClose=data[i-16]?.close??entry;
+    const baselineUp=entry>=priorClose;
+    if((baselineUp&&actual>noiseFloor)||(!baselineUp&&actual< -noiseFloor))baselineCorrect++;
   }
-  return { tested, correct, accuracy: tested ? correct / tested * 100 : 0, up, down, neutral, flatActual, coverage: opportunities ? tested / opportunities * 100 : 0, horizon, first: data[0]?.time ?? 0, last: data.at(-1)?.time ?? 0 };
+  return { tested, correct, accuracy: tested ? correct / tested * 100 : 0, baselineCorrect, baselineAccuracy: tested ? baselineCorrect/tested*100 : 0, up, down, neutral, flatActual, coverage: opportunities ? tested / opportunities * 100 : 0, horizon, first: data[0]?.time ?? 0, last: data.at(-1)?.time ?? 0 };
 }
 
 export default function BitcoinDesk() {
@@ -193,7 +198,7 @@ export default function BitcoinDesk() {
       const rows = Object.values(ohlcJson.result).find(Array.isArray) as unknown[][] | undefined;
       if (!ticker?.c?.[0] || !rows?.length) throw new Error("No BTC/USD data was returned.");
       const parsed = rows.map(row => ({ time: Number(row[0]), open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]), volume: Number(row[6]) }));
-      setPrice(Number(ticker.c[0])); setOpen24(Number(ticker.o)); setCandles(parsed.slice(-60)); setHistory(parsed);
+      setPrice(Number(ticker.c[0])); setOpen24(Number(ticker.o)); setCandles(parsed.slice(-60)); setHistory(parsed.slice(0, -1));
       setUpdated(new Date()); setError(""); setTestUpdated(new Date());
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load market data."); }
     finally { setBusy(false); }
@@ -370,15 +375,15 @@ export default function BitcoinDesk() {
       <section className="btc-panel btc-signals"><div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div><div className="btc-reasons">{displayedSignal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div></section>
       <section className="btc-panel btc-backtest">
         <div className="btc-panel-head"><div><span className="btc-label">HISTORICAL VALIDATION</span><h2>15-minute backtest</h2></div><span className="btc-chip">KRAKEN 1-MIN DATA</span></div>
-        <p className="btc-model-note">Walk-forward simulation: each signal uses only candles available at that point, then checks the price 15 minutes later. Neutral signals are excluded from directional accuracy.</p>
+        <p className="btc-model-note">Walk-forward simulation: each signal uses only completed candles available at that point, then checks the price 15 minutes later. Test windows do not overlap. Neutral signals are excluded from directional accuracy; a simple prior-15-minute momentum baseline is scored on the same test cases.</p>
         <div className="btc-backtest-stats">
           <div><span>DIRECTIONAL ACCURACY</span><strong>{test.tested ? `${test.accuracy.toFixed(1)}%` : "—"}</strong></div>
           <div><span>TESTED SIGNALS</span><strong>{test.tested.toLocaleString()}</strong></div>
           <div><span>CORRECT</span><strong>{test.correct.toLocaleString()}</strong></div>
-          <div><span>NEUTRAL SIGNALS</span><strong>{test.neutral.toLocaleString()}</strong></div><div><span>FLAT PRICE OUTCOMES</span><strong>{test.flatActual.toLocaleString()}</strong></div><div><span>SIGNAL COVERAGE</span><strong>{test.coverage.toFixed(1)}%</strong></div>
+          <div><span>NEUTRAL SIGNALS</span><strong>{test.neutral.toLocaleString()}</strong></div><div><span>FLAT PRICE OUTCOMES</span><strong>{test.flatActual.toLocaleString()}</strong></div><div><span>SIGNAL COVERAGE</span><strong>{test.coverage.toFixed(1)}%</strong></div><div><span>15-MIN MOMENTUM BASELINE</span><strong>{test.tested?test.baselineAccuracy.toFixed(1)+'%':'—'}</strong></div><div><span>MODEL LIFT VS BASELINE</span><strong>{test.tested?((test.accuracy-test.baselineAccuracy)>=0?'+':'')+(test.accuracy-test.baselineAccuracy).toFixed(1)+' pts':'—'}</strong></div>
         </div>
         <div className="btc-chart-foot"><span>{test.tested ? `${test.up} UP · ${test.down} DOWN signals` : "Waiting for enough historical candles"}</span><span>{testUpdated ? `Calculated ${testUpdated.toLocaleTimeString()}` : "Not yet calculated"}</span></div>
-        <p className="btc-model-note">This is an in-sample walk-forward simulation using the available recent Kraken candles. Small future moves inside a volatility-based noise band are excluded from directional scoring. It excludes fees, slippage and latency and is not an independent out-of-sample test. Historical accuracy is not a promise of future results.</p>
+        <p className="btc-model-note">This is a short-history walk-forward diagnostic using recent Kraken candles, not an independent out-of-sample study. The baseline is prior-15-minute momentum on the same scored cases. Small future moves inside a volatility-based noise band are excluded. It excludes fees, slippage and latency. Treat small samples as unreliable; historical accuracy is not a promise of future results.</p>
       </section>
       <section className="btc-panel btc-backtest"><div className="btc-panel-head"><div><span className="btc-label">CONTINUOUS EVALUATION</span><h2>Prediction journal</h2></div><span className="btc-chip">SAVED ON THIS DEVICE</span></div><div className="btc-backtest-stats"><div><span>SETTLED WINDOWS</span><strong>{settledForecasts.length}</strong></div><div><span>JOURNAL HIT RATE</span><strong>{journalAccuracy===null?"—":journalAccuracy.toFixed(1)+"%"}</strong></div><div><span>ACTIVE WINDOW</span><strong>{forecastLog.some(x=>x.exit===undefined)?"TRACKING":"—"}</strong></div></div><div className="btc-journal">{forecastLog.slice(-5).reverse().map(item=><div key={item.start}><span>{new Date(item.start).toLocaleString()}</span><strong>{item.direction}</strong><small>{item.exit===undefined?"PENDING":item.correct?"CORRECT":"INCORRECT"} · model index {item.confidence}% · entry {money(item.entry)}{item.exit?" · exit "+money(item.exit):""}</small></div>)}</div><p className="btc-model-note">Each quarter-hour forecast is stored in this browser and scored at the next boundary. The journal is device-local, needs the page open to record each boundary, and does not automatically retrain the model. Model confidence is an uncalibrated index, not a true probability.</p></section>
       <section className="btc-panel btc-backtest"><div className="btc-panel-head"><div><span className="btc-label">KALSHI MODEL VALIDATION</span><h2>Contract outcome scorecard</h2></div><span className="btc-chip">{journalSyncStatus}</span></div><div className="btc-backtest-stats"><div><span>FORECAST SNAPSHOTS</span><strong>{kalshiJournal.length}</strong></div><div><span>UNIQUE CONTRACTS</span><strong>{new Set(kalshiJournal.map(x=>x.ticker)).size}</strong></div><div><span>15-MIN EVENTS</span><strong>{new Set(kalshiJournal.map(x=>x.eventTicker)).size}</strong></div><div><span>SETTLED FORECASTS</span><strong>{settledKalshi.length}</strong></div><div><span>YES/NO HIT RATE</span><strong>{(()=>{const a=kalshiJournal.filter(x=>x.result==="yes"||x.result==="no");return a.length?(a.filter(x=>(x.modelYes>=.5)===(x.result==="yes")).length/a.length*100).toFixed(1)+"%":"—";})()}</strong></div><div><span>BRIER SCORE</span><strong>{(()=>{const a=kalshiJournal.filter(x=>x.result==="yes"||x.result==="no");return a.length?(a.reduce((v,x)=>v+Math.pow(x.modelYes-(x.result==="yes"?1:0),2),0)/a.length).toFixed(3):"—";})()}</strong></div><div><span>MARKET BRIER BASELINE</span><strong>{(()=>{const a=kalshiJournal.filter(x=>(x.result==="yes"||x.result==="no")&&x.marketYes!==null);return a.length?(a.reduce((v,x)=>v+Math.pow((x.marketYes as number)-(x.result==="yes"?1:0),2),0)/a.length).toFixed(3):"—";})()}</strong></div></div><div className="btc-calibration"><div><span>YES PROBABILITY BAND</span><span>MODEL AVG / ACTUAL YES · SAMPLE</span></div>{kalshiCalibration.map(b=><div key={b.label}><span>{b.label}</span><strong>{b.predicted===null?"—":b.predicted.toFixed(1)+"%"} / {b.observed===null?"—":b.observed.toFixed(1)+"%"}</strong><small>{b.count} contracts</small></div>)}</div><div className="btc-calibration"><div><span>TIME TO SETTLEMENT</span><span>HIT RATE / BRIER SCORE</span><span>SAMPLE</span></div>{kalshiHorizonStats.map(b=><div key={b.label}><span>{b.label}</span><strong>{b.hit===null?"—":b.hit.toFixed(1)+"%"} / {b.brier===null?"—":b.brier.toFixed(3)}</strong><small>{b.count} forecasts</small></div>)}</div><div className="btc-journal">{kalshiJournal.slice(-8).reverse().map(x=><div key={x.captureKey||x.ticker}><span>{x.ticker}</span><strong>{(x.modelYes*100).toFixed(1)}% YES</strong><small>{x.result?("SETTLED "+x.result.toUpperCase()):"PENDING SETTLEMENT"} · {x.horizonLabel||"first seen"} · captured {new Date(x.capturedAt).toLocaleTimeString()} · spot {money(x.entrySpot)} · strike {x.strike?money(x.strike):"—"}</small></div>)}</div><p className="btc-model-note">The app records snapshots at multiple time-to-expiry bands for each contract, once per band per browser. Settlement results are checked against the public Kalshi market record. Brier score measures probability quality (lower is better; 0 is perfect). The market Brier baseline helps reveal whether the model adds value beyond Kalshi prices. Calibration rows compare predicted YES bands with the observed YES rate; contracts in one 15-minute event are correlated, so unique event count matters more than raw contract count. Cloud history syncs across devices when connected; the browser also keeps a local backup. Keep the page open to capture live forecast snapshots. Early captures may occur after a contract has opened. The model uses the median of connected Kraken, Coinbase and Binance spot feeds as a proxy, not the official CF Benchmarks settlement index.</p></section>
