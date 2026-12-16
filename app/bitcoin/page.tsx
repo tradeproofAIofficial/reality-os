@@ -37,7 +37,7 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenu
   const volatility = avg(recent.map(c => (c.high - c.low) / c.close * 100));
 
   // Independent feature families are normalized before weighted combination.
-  const trend = clamp((fast / slow - 1) * 180 + momentum * 8 + drift * 3, -1, 1);
+  const trend = clamp((fast / slow - 1) * 180 + momentum * 8 + drift * 3 + live * 5, -1, 1);
   const meanReversion = clamp((50 - rsi) / 35 - (closes.at(-1)! / ema(closes.slice(-30), 20) - 1) * 90, -1, 1);
   const orderFlow = clamp(book * 0.58 + flow * 0.42, -1, 1);
   const venue = clamp(crossVenue * 12, -1, 1);
@@ -57,18 +57,23 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenu
   const sideways = clamp(38 - Math.abs(score) * 18 + (volatility > 0.2 ? 5 : 0), 20, 48);
   const directionalMass = 100 - sideways;
   const upShare = clamp(0.5 + Math.tanh(score * 1.35) * 0.39, 0.08, 0.92);
-  const up = Math.round(directionalMass * upShare);
-  const down = Math.round(directionalMass - up * 1);
-  const total = up + down + Math.round(sideways);
+  // Largest-remainder allocation guarantees the three displayed scores total exactly 100.
+  const rawPercentages = [directionalMass * upShare, directionalMass * (1 - upShare), sideways];
+  const percentages = rawPercentages.map(Math.floor);
+  let remainingPoints = 100 - percentages.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = rawPercentages.map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; i < remainingPoints; i++) percentages[remainderOrder[i % remainderOrder.length].index]++;
+  const [upScore, downScore, sidewaysScore] = percentages;
   const regime = volatility > 0.2 ? "HIGH VOLATILITY" : Math.abs(drift) > 0.12 ? "TRENDING" : "RANGE / LOW VOLATILITY";
   const confidence = Math.round(clamp(48 + Math.abs(score) * 24 + Math.max(-12, (agreement - 50) * 0.18), 45, 82));
   const expectedMove = Math.max(0.025, volatility * Math.sqrt(15) * 0.55);
 
   return {
     direction,
-    up: Math.round(up / total * 100),
-    down: Math.round(down / total * 100),
-    sideways: Math.round(sideways / total * 100),
+    up: upScore,
+    down: downScore,
+    sideways: sidewaysScore,
     strength: Math.abs(score) > 0.62 ? "ELEVATED" : Math.abs(score) > 0.32 ? "MODERATE" : "LOW",
     confidence,
     expectedMove,
@@ -211,7 +216,7 @@ export default function BitcoinDesk() {
   const binanceFresh = !!binancePrice && feedClock - binanceTickRef.current <= 15000;
   const freshSpotCount = Number(krakenFresh) + Number(coinbaseFresh) + Number(binanceFresh);
   const signalReady = krakenFresh && candles.length >= 25;
-  const kalshiFeedsReady = freshSpotCount >= 2;
+  const kalshiFeedsReady = krakenFresh && freshSpotCount >= 2;
   const crossVenue = price && (coinbaseFresh || binanceFresh) ? ((((coinbaseFresh ? coinbasePrice! : price) + (binanceFresh ? binancePrice! : price)) / 2) / price - 1) * 100 : 0;
   const kalshiSpotPrices=[krakenFresh?price:null,coinbaseFresh?coinbasePrice:null,binanceFresh?binancePrice:null].filter((v):v is number=>v!==null&&v>0);
   const kalshiReferencePrice=kalshiFeedsReady?median(kalshiSpotPrices):null;
@@ -385,7 +390,7 @@ export default function BitcoinDesk() {
             <div><span>MODEL-ESTIMATED NO</span><strong>{kalshiYesModel === null ? "—" : ((1-kalshiYesModel)*100).toFixed(1)+"%"}</strong></div>
             <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
           </div>
-          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. Kalshi estimates are withheld unless at least two independent spot feeds have updated within the last 15 seconds. It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>
+          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. Kalshi estimates are withheld unless Kraken is fresh for its one-minute volatility history and at least one additional independent spot feed is fresh (two feeds total). It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>
           <p className="btc-model-note">{kalshiCalibrationInfo?.calibrated?`Historical calibration active: ${kalshiCalibrationInfo.samples} prior independent events in this probability band and time window.`:`Raw probability model: ${kalshiCalibrationInfo?.samples??0}/30 prior independent events available for calibration.`}</p>
           <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>{kalshiMarket.rules && <p className="btc-model-note"><strong>Contract settlement terms:</strong> {kalshiMarket.rules}</p>}
         </> : <p className="btc-model-note">No currently open KXBTC15M contract was returned. The predictor will reconnect and load the next available market automatically.</p>}
