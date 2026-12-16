@@ -186,6 +186,8 @@ export default function BitcoinDesk() {
   const [feedStatus, setFeedStatus] = useState<"CONNECTING" | "LIVE" | "RECONNECTING">("CONNECTING");
   const [bookImbalance, setBookImbalance] = useState(0);
   const [tradeImbalance, setTradeImbalance] = useState(0);
+  const bookUpdatedAtRef = useRef(0);
+  const tradeUpdatedAtRef = useRef(0);
   const [coinbasePrice, setCoinbasePrice] = useState<number | null>(null);
   const [binancePrice, setBinancePrice] = useState<number | null>(null);
   const coinbaseTickRef = useRef(0);
@@ -214,6 +216,8 @@ export default function BitcoinDesk() {
   const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0, crossVenue: 0, fundingRate: 0 });
   const feedClock = Date.now();
   const krakenFresh = !!lastTick && feedClock - lastTick.getTime() <= 10000;
+  const bookFresh = bookUpdatedAtRef.current > 0 && feedClock - bookUpdatedAtRef.current <= 10000;
+  const tradeFresh = tradeUpdatedAtRef.current > 0 && feedClock - tradeUpdatedAtRef.current <= 10000;
   const coinbaseFresh = !!coinbasePrice && feedClock - coinbaseTickRef.current <= 15000;
   const binanceFresh = !!binancePrice && feedClock - binanceTickRef.current <= 15000;
   const freshSpotCount = Number(krakenFresh) + Number(coinbaseFresh) + Number(binanceFresh);
@@ -285,12 +289,12 @@ export default function BitcoinDesk() {
             let buy = 0, sell = 0;
             for (const t of msg.data) { const q = Number(t.qty); if (t.side === "buy") buy += q; else if (t.side === "sell") sell += q; }
             const total = buy + sell;
-            if (total) setTradeImbalance(old => old * .65 + ((buy - sell) / total) * .35);
+            if (total) { tradeUpdatedAtRef.current = Date.now(); setTradeImbalance(old => old * .65 + ((buy - sell) / total) * .35); }
           } else if (msg.channel === "book") {
             const b = msg.data[0].bids ?? [], a = msg.data[0].asks ?? [];
             const bid = b.reduce((s: number, x: { qty: string }) => s + Number(x.qty), 0);
             const ask = a.reduce((s: number, x: { qty: string }) => s + Number(x.qty), 0);
-            if (bid + ask) setBookImbalance((bid - ask) / (bid + ask));
+            if (bid + ask) { bookUpdatedAtRef.current = Date.now(); setBookImbalance((bid - ask) / (bid + ask)); }
           }
         } catch { /* Ignore malformed market-data messages. */ }
       };
@@ -311,8 +315,8 @@ export default function BitcoinDesk() {
     const recent = liveSamples.filter(x => x.time >= Date.now() - 60000);
     return recent.length > 1 ? (recent.at(-1)!.price / recent[0].price - 1) * 100 : 0;
   }, [liveSamples]);
-  const signal = useMemo(() => makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingFresh ? fundingRate : 0), [candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate, fundingFresh]);
-  useEffect(() => { forecastInputs.current = { candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate: fundingFresh ? fundingRate : 0 }; }, [candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate, fundingFresh]);
+  const signal = useMemo(() => makeForecast(candles, bookFresh ? bookImbalance : 0, tradeFresh ? tradeImbalance : 0, liveMomentum, crossVenue, fundingFresh ? fundingRate : 0), [candles, bookImbalance, tradeImbalance, bookFresh, tradeFresh, liveMomentum, crossVenue, fundingRate, fundingFresh]);
+  useEffect(() => { forecastInputs.current = { candles, bookImbalance: bookFresh ? bookImbalance : 0, tradeImbalance: tradeFresh ? tradeImbalance : 0, liveMomentum, crossVenue, fundingRate: fundingFresh ? fundingRate : 0 }; }, [candles, bookImbalance, tradeImbalance, bookFresh, tradeFresh, liveMomentum, crossVenue, fundingRate, fundingFresh]);
   useEffect(() => {
     let activeWindow = Math.floor(Date.now() / 900000) * 900000;
     const tick = () => {
@@ -334,8 +338,8 @@ export default function BitcoinDesk() {
     return () => window.clearInterval(timer);
   }, [refresh]);
   useEffect(() => {
-    if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate));
-  }, [quarterSignal, candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate]);
+    if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookFresh ? bookImbalance : 0, tradeFresh ? tradeImbalance : 0, liveMomentum, crossVenue, fundingFresh ? fundingRate : 0));
+  }, [quarterSignal, candles, bookImbalance, tradeImbalance, bookFresh, tradeFresh, liveMomentum, crossVenue, fundingRate, fundingFresh]);
   const displayedSignal = quarterSignal ?? signal;
   const kalshiSignalRef=useRef(displayedSignal);
   const candleRef=useRef(candles);
@@ -383,7 +387,7 @@ export default function BitcoinDesk() {
         <div><div className="btc-label">BITCOIN / U.S. DOLLAR</div><div className="btc-price">{price === null ? "Loading…" : money(price)}</div><div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since rolling 24-hour open`}</div></div>
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST PRICE UPDATE</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · ticker, trades and order book</small></div>
       </section>
-      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">{freshSpotCount}/3 SPOT FEEDS FRESH</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{krakenFresh&&price?money(price):"—"}</strong><small>{krakenFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbaseFresh&&coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbaseFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binanceFresh&&binancePrice?money(binancePrice):"—"}</strong><small>{binanceFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>FUTURES FUNDING</span><strong>{fundingFresh?(fundingRate*100).toFixed(4)+"%":"—"}</strong><small>{fundingFresh?"FRESH":fundingUpdatedAt?"STALE":"NO DATA"}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Funding is excluded from the model after three minutes without a successful refresh. Kalshi estimates are also withheld when the fresh spot feeds differ by more than 0.15% from lowest to highest; this avoids presenting a confident-looking read during exchange dislocation. Current feed spread: {kalshiSpotDispersion===null?"—":kalshiSpotDispersion.toFixed(3)+"%"} · {kalshiFeedAgreement?"AGREE":"CHECK / DISAGREE"}. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
+      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">{freshSpotCount}/3 SPOT FEEDS FRESH</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{krakenFresh&&price?money(price):"—"}</strong><small>{krakenFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbaseFresh&&coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbaseFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binanceFresh&&binancePrice?money(binancePrice):"—"}</strong><small>{binanceFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>FUTURES FUNDING</span><strong>{fundingFresh?(fundingRate*100).toFixed(4)+"%":"—"}</strong><small>{fundingFresh?"FRESH":fundingUpdatedAt?"STALE":"NO DATA"}</small></div><div><span>ORDER BOOK DEPTH</span><strong>{bookFresh?"LIVE":"—"}</strong><small>{bookFresh?"FRESH":"STALE / NO DATA"}</small></div><div><span>AGGRESSIVE TRADE FLOW</span><strong>{tradeFresh?"LIVE":"—"}</strong><small>{tradeFresh?"FRESH":"STALE / NO DATA"}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Funding is excluded from the model after three minutes without a successful refresh. Order-book and aggressive-trade inputs are independently excluded after ten seconds without a fresh Kraken update. Kalshi estimates are also withheld when the fresh spot feeds differ by more than 0.15% from lowest to highest; this avoids presenting a confident-looking read during exchange dislocation. Current feed spread: {kalshiSpotDispersion===null?"—":kalshiSpotDispersion.toFixed(3)+"%"} · {kalshiFeedAgreement?"AGREE":"CHECK / DISAGREE"}. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
       <section className="btc-panel btc-kalshi-panel">
         <div className="btc-panel-head"><div><span className="btc-label">KALSHI CONTRACT INTELLIGENCE</span><h2>Bitcoin 15-minute outcome predictor</h2></div><span className="btc-chip">{kalshiStatus} · {kalshiMarketsCount} OPEN</span></div>
         {kalshiMarket ? <>
