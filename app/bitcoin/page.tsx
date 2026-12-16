@@ -12,7 +12,8 @@ const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency",
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 const clamp = (n:number,lo:number,hi:number) => Math.max(lo,Math.min(hi,n));
 function normalCdf(x:number){const t=1/(1+0.2316419*Math.abs(x));const d=0.3989422804*Math.exp(-x*x/2);const p=1-d*t*(0.319381530+t*(-0.356563782+t*(1.781477978+t*(-1.821255978+t*1.330274429))));return x>=0?p:1-p;}
-const avg = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;\nconst median = (a:number[]) => {const v=[...a].sort((x,y)=>x-y);return v.length?(v.length%2?v[(v.length-1)/2]:(v[v.length/2-1]+v[v.length/2])/2):null;};
+const avg = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const median = (a:number[]) => {const v=[...a].sort((x,y)=>x-y);return v.length?(v.length%2?v[(v.length-1)/2]:(v[v.length/2-1]+v[v.length/2])/2):null;};
 function ema(a: number[], period: number) {
   if (!a.length) return 0;
   const k = 2 / (period + 1);
@@ -142,14 +143,17 @@ export default function BitcoinDesk() {
   const [kalshiJournal,setKalshiJournal]=useState<KalshiRecord[]>([]);
   const kalshiSeen=useRef<Set<string>>(new Set());
   const [forecastLog, setForecastLog] = useState<{start:number;entry:number;direction:string;confidence:number;exit?:number;correct?:boolean}[]>([]);
-  const priceRef = useRef<number | null>(null);\n  const kalshiSpotRef = useRef<number|null>(null);
+  const priceRef = useRef<number | null>(null);
+  const kalshiSpotRef = useRef<number|null>(null);
   const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
   const [testUpdated, setTestUpdated] = useState<Date | null>(null);
   const [quarterSignal, setQuarterSignal] = useState<Forecast | null>(null);
   const [quarterStart, setQuarterStart] = useState(() => Math.floor(Date.now() / 900000) * 900000);
   const [secondsToNext, setSecondsToNext] = useState(() => Math.ceil((900000 - (Date.now() % 900000)) / 1000));
   const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0, crossVenue: 0, fundingRate: 0 });
-  const crossVenue = price && (coinbasePrice || binancePrice) ? ((((coinbasePrice ?? binancePrice ?? price) + (binancePrice ?? coinbasePrice ?? price)) / 2) / price - 1) * 100 : 0;\n  const kalshiSpotPrices=[price,coinbasePrice,binancePrice].filter((v):v is number=>v!==null&&v>0);\n  const kalshiReferencePrice=median(kalshiSpotPrices);
+  const crossVenue = price && (coinbasePrice || binancePrice) ? ((((coinbasePrice ?? binancePrice ?? price) + (binancePrice ?? coinbasePrice ?? price)) / 2) / price - 1) * 100 : 0;
+  const kalshiSpotPrices=[price,coinbasePrice,binancePrice].filter((v):v is number=>v!==null&&v>0);
+  const kalshiReferencePrice=median(kalshiSpotPrices);
 
   const refresh = useCallback(async () => {
     setBusy(true);
