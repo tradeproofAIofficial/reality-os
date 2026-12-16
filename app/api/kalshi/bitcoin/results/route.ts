@@ -10,7 +10,7 @@ export async function GET(request: Request) {
 
   try {
     const markets = await Promise.all(tickers.map(async ticker => {
-      const response = await fetch(`https://external-api.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}`, {
+      const response = await fetch(`https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(ticker)}`, {
         cache: "no-store",
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(8000),
