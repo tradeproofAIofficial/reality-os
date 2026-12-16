@@ -845,3 +845,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .btc-kalshi-verdict strong{color:#a9eaff;font-size:19px;overflow-wrap:anywhere}
 @media(max-width:650px){.btc-kalshi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.btc-kalshi-verdict{grid-template-columns:1fr}}
 @media(max-width:380px){.btc-kalshi-grid{grid-template-columns:1fr}}
+
+.btc-calibration{display:grid;gap:0;margin:18px 0;border:1px solid rgba(130,160,200,.16);border-radius:10px;overflow:hidden;background:rgba(4,10,18,.34)}
+.btc-calibration>div{display:grid;grid-template-columns:minmax(110px,.7fr) minmax(160px,1fr) auto;align-items:center;gap:12px;padding:10px 13px;border-top:1px solid rgba(130,160,200,.12)}
+.btc-calibration>div:first-child{border-top:0;background:rgba(30,54,83,.35);color:#9aacc4;font-size:9px;font-weight:800;letter-spacing:.1em}
+.btc-calibration>div>span{color:#b8c7da;font-size:11px}
+.btc-calibration strong{color:#e6d4ad;font-size:11px;font-variant-numeric:tabular-nums}
+.btc-calibration small{color:#8294ad;font-size:10px;text-align:right}
+@media(max-width:520px){.btc-calibration>div{grid-template-columns:75px 1fr auto;gap:6px;padding:9px 8px}.btc-calibration>div:first-child{font-size:8px}.btc-calibration>div>span,.btc-calibration strong{font-size:10px}.btc-calibration small{font-size:9px}}
