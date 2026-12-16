@@ -17,6 +17,13 @@ function safeEqual(a: string, b: string) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+function validComponents(value: any) {
+  if (value == null) return true;
+  const keys = ["trend", "meanReversion", "orderFlow", "crossVenue", "funding"];
+  return typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key) &&
+      Number.isFinite(Number(value[key])) && Number(value[key]) >= -1 && Number(value[key]) <= 1);
+}
 function validSnapshot(s: any) {
   return s && typeof s.captureKey === "string" && s.captureKey.length >= 12 && s.captureKey.length <= 240 &&
     typeof s.ticker === "string" && /^KXBTC15M-[A-Z0-9-]+$/.test(s.ticker) &&
@@ -32,10 +39,7 @@ function validSnapshot(s: any) {
     Number.isFinite(Number(s.modelYes)) && Number(s.modelYes) >= 0 && Number(s.modelYes) <= 1 &&
     (s.marketYes == null || (Number.isFinite(Number(s.marketYes)) && Number(s.marketYes) >= 0 && Number(s.marketYes) <= 1)) &&
     Number.isFinite(Number(s.confidence)) && Number(s.confidence) >= 0 && Number(s.confidence) <= 100 &&
-    (s.componentScores == null || (typeof s.componentScores === "object" && !Array.isArray(s.componentScores) &&
-      Object.entries(s.componentScores).every(([k, v]: [string, any]) =>
-        ["trend", "meanReversion", "orderFlow", "crossVenue", "funding"].includes(k) &&
-        Number.isFinite(Number(v)) && Number(v) >= -1 && Number(v) <= 1)));
+    validComponents(s.componentScores);
 }
 function validResult(item: any) {
   return item && typeof item.ticker === "string" &&
