@@ -259,6 +259,27 @@ export default function BitcoinDesk() {
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST PRICE UPDATE</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · ticker, trades and order book</small></div>
       </section>
       <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">LIVE SOURCES</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{price?money(price):"—"}</strong><small>{feedStatus}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbasePrice?"LIVE":"CONNECTING"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binancePrice?money(binancePrice):"—"}</strong><small>{binancePrice?"LIVE":"CONNECTING"}</small></div><div><span>FUTURES FUNDING</span><strong>{(fundingRate*100).toFixed(4)}%</strong><small>{derivativesStatus}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
+      <section className="btc-panel btc-kalshi-panel">
+        <div className="btc-panel-head"><div><span className="btc-label">KALSHI CONTRACT INTELLIGENCE</span><h2>Bitcoin 15-minute outcome predictor</h2></div><span className="btc-chip">{kalshiStatus}</span></div>
+        {kalshiMarket ? <>
+          <div className="btc-kalshi-title"><strong>{kalshiMarket.title || kalshiMarket.subtitle || kalshiMarket.ticker}</strong><small>{kalshiMarket.ticker} · settles in {Math.floor(kalshiSecondsLeft/60)}m {Math.floor(kalshiSecondsLeft%60)}s</small></div>
+          <div className="btc-kalshi-grid">
+            <div><span>CONTRACT STRIKE / TARGET</span><strong>{kalshiMarket.floorStrike ? money(kalshiMarket.floorStrike) : "Not supplied"}</strong></div>
+            <div><span>LIVE BTC SPOT PROXY</span><strong>{price ? money(price) : "—"}</strong></div>
+            <div><span>KALSHI YES BID / ASK</span><strong>{(kalshiMarket.yesBid*100).toFixed(1)}¢ / {(kalshiMarket.yesAsk*100).toFixed(1)}¢</strong></div>
+            <div><span>MARKET IMPLIED YES</span><strong>{kalshiMarketYes !== null ? (kalshiMarketYes*100).toFixed(1)+"%" : "—"}</strong></div>
+            <div><span>VOLUME / OPEN INTEREST</span><strong>{kalshiMarket.volume.toLocaleString()} / {kalshiMarket.openInterest.toLocaleString()}</strong></div>
+            <div><span>MODEL VS MARKET EDGE</span><strong>{kalshiEdge === null ? "—" : (kalshiEdge>=0?"+":"")+(kalshiEdge*100).toFixed(1)+" pts"}</strong></div>
+          </div>
+          <div className="btc-kalshi-verdict">
+            <div><span>MODEL-ESTIMATED YES</span><strong>{kalshiYesModel === null ? "WAITING FOR VALID STRIKE" : (kalshiYesModel*100).toFixed(1)+"%"}</strong></div>
+            <div><span>MODEL-ESTIMATED NO</span><strong>{kalshiYesModel === null ? "—" : ((1-kalshiYesModel)*100).toFixed(1)+"%"}</strong></div>
+            <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
+          </div>
+          <p className="btc-model-note">This experimental contract-specific estimate uses the listed strike, remaining time, current spot proxy and short-term realized volatility. It is not yet calibrated against historical Kalshi settlement outcomes.</p>
+          <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>
+        </> : <p className="btc-model-note">No currently open KXBTC15M contract was returned. The predictor will reconnect and load the next available market automatically.</p>}
+      </section>
       <section className="btc-grid">
         <article className="btc-panel btc-chart-panel">
           <div className="btc-panel-head"><div><span className="btc-label">PRICE ACTION</span><h2>Last 60 minutes</h2></div><span className="btc-chip">1 MIN CANDLES</span></div>
