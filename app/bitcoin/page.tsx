@@ -182,6 +182,8 @@ export default function BitcoinDesk() {
   const [tradeImbalance, setTradeImbalance] = useState(0);
   const [coinbasePrice, setCoinbasePrice] = useState<number | null>(null);
   const [binancePrice, setBinancePrice] = useState<number | null>(null);
+  const coinbaseTickRef = useRef(0);
+  const binanceTickRef = useRef(0);
   const [fundingRate, setFundingRate] = useState(0);
   const [derivativesStatus, setDerivativesStatus] = useState("CONNECTING");
   const [kalshiMarket, setKalshiMarket] = useState<KalshiMarket|null>(null);
@@ -203,9 +205,16 @@ export default function BitcoinDesk() {
   const [quarterStart, setQuarterStart] = useState(() => Math.floor(Date.now() / 900000) * 900000);
   const [secondsToNext, setSecondsToNext] = useState(() => Math.ceil((900000 - (Date.now() % 900000)) / 1000));
   const forecastInputs = useRef({ candles, bookImbalance, tradeImbalance, liveMomentum: 0, crossVenue: 0, fundingRate: 0 });
-  const crossVenue = price && (coinbasePrice || binancePrice) ? ((((coinbasePrice ?? binancePrice ?? price) + (binancePrice ?? coinbasePrice ?? price)) / 2) / price - 1) * 100 : 0;
-  const kalshiSpotPrices=[price,coinbasePrice,binancePrice].filter((v):v is number=>v!==null&&v>0);
-  const kalshiReferencePrice=median(kalshiSpotPrices);
+  const feedClock = Date.now();
+  const krakenFresh = !!lastTick && feedClock - lastTick.getTime() <= 10000;
+  const coinbaseFresh = !!coinbasePrice && feedClock - coinbaseTickRef.current <= 15000;
+  const binanceFresh = !!binancePrice && feedClock - binanceTickRef.current <= 15000;
+  const freshSpotCount = Number(krakenFresh) + Number(coinbaseFresh) + Number(binanceFresh);
+  const signalReady = krakenFresh && candles.length >= 25;
+  const kalshiFeedsReady = freshSpotCount >= 2;
+  const crossVenue = price && (coinbaseFresh || binanceFresh) ? ((((coinbaseFresh ? coinbasePrice! : price) + (binanceFresh ? binancePrice! : price)) / 2) / price - 1) * 100 : 0;
+  const kalshiSpotPrices=[krakenFresh?price:null,coinbaseFresh?coinbasePrice:null,binanceFresh?binancePrice:null].filter((v):v is number=>v!==null&&v>0);
+  const kalshiReferencePrice=kalshiFeedsReady?median(kalshiSpotPrices):null;
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -283,7 +292,7 @@ export default function BitcoinDesk() {
 
   useEffect(() => {
     let stopped=false; let cb:WebSocket|null=null; let bn:WebSocket|null=null;
-    const connect=()=>{ if(stopped)return; try{cb=new WebSocket("wss://ws-feed.exchange.coinbase.com");cb.onopen=()=>cb?.send(JSON.stringify({type:"subscribe",product_ids:["BTC-USD"],channels:["ticker"]}));cb.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="ticker"&&Number(m.price)>0)setCoinbasePrice(Number(m.price));}catch{}};cb.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} try{bn=new WebSocket("wss://stream.binance.com:9443/ws/btcusdt@ticker");bn.onmessage=e=>{try{const m=JSON.parse(e.data);if(Number(m.c)>0)setBinancePrice(Number(m.c));}catch{}};bn.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} };connect();return()=>{stopped=true;cb?.close();bn?.close();};
+    const connect=()=>{ if(stopped)return; try{cb=new WebSocket("wss://ws-feed.exchange.coinbase.com");cb.onopen=()=>cb?.send(JSON.stringify({type:"subscribe",product_ids:["BTC-USD"],channels:["ticker"]}));cb.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="ticker"&&Number(m.price)>0){coinbaseTickRef.current=Date.now();setCoinbasePrice(Number(m.price));}}catch{}};cb.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} try{bn=new WebSocket("wss://stream.binance.com:9443/ws/btcusdt@ticker");bn.onmessage=e=>{try{const m=JSON.parse(e.data);if(Number(m.c)>0){binanceTickRef.current=Date.now();setBinancePrice(Number(m.c));}}catch{}};bn.onclose=()=>{if(!stopped)window.setTimeout(connect,3000);};}catch{} };connect();return()=>{stopped=true;cb?.close();bn?.close();};
   }, []);
   useEffect(()=>{let stopped=false;const load=async()=>{try{const r=await fetch("https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1",{cache:"no-store"});if(!r.ok)throw new Error();const d=await r.json();if(!stopped&&d?.length){setFundingRate(Number(d[0].fundingRate)||0);setDerivativesStatus("LIVE");}}catch{if(!stopped)setDerivativesStatus("LIMITED");}};load();const t=window.setInterval(load,60000);return()=>{stopped=true;window.clearInterval(t);};},[]);
 
@@ -358,7 +367,7 @@ export default function BitcoinDesk() {
         <div><div className="btc-label">BITCOIN / U.S. DOLLAR</div><div className="btc-price">{price === null ? "Loading…" : money(price)}</div><div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since rolling 24-hour open`}</div></div>
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST PRICE UPDATE</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · ticker, trades and order book</small></div>
       </section>
-      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">LIVE SOURCES</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{price?money(price):"—"}</strong><small>{feedStatus}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbasePrice?"LIVE":"CONNECTING"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binancePrice?money(binancePrice):"—"}</strong><small>{binancePrice?"LIVE":"CONNECTING"}</small></div><div><span>FUTURES FUNDING</span><strong>{(fundingRate*100).toFixed(4)}%</strong><small>{derivativesStatus}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
+      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">{freshSpotCount}/3 SPOT FEEDS FRESH</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{krakenFresh&&price?money(price):"—"}</strong><small>{krakenFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbaseFresh&&coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbaseFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binanceFresh&&binancePrice?money(binancePrice):"—"}</strong><small>{binanceFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>FUTURES FUNDING</span><strong>{(fundingRate*100).toFixed(4)}%</strong><small>{derivativesStatus}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
       <section className="btc-panel btc-kalshi-panel">
         <div className="btc-panel-head"><div><span className="btc-label">KALSHI CONTRACT INTELLIGENCE</span><h2>Bitcoin 15-minute outcome predictor</h2></div><span className="btc-chip">{kalshiStatus} · {kalshiMarketsCount} OPEN</span></div>
         {kalshiMarket ? <>
@@ -372,11 +381,11 @@ export default function BitcoinDesk() {
             <div><span>MODEL VS MARKET EDGE</span><strong>{kalshiEdge === null ? "—" : (kalshiEdge>=0?"+":"")+(kalshiEdge*100).toFixed(1)+" pts"}</strong></div>
           </div>
           <div className="btc-kalshi-verdict">
-            <div><span>MODEL-ESTIMATED YES</span><strong>{kalshiYesModel === null ? "WAITING FOR VALID STRIKE" : (kalshiYesModel*100).toFixed(1)+"%"}</strong></div>
+            <div><span>MODEL-ESTIMATED YES</span><strong>{!kalshiFeedsReady ? "WAITING FOR 2 FRESH SPOT FEEDS" : kalshiYesModel === null ? "WAITING FOR VALID STRIKE" : (kalshiYesModel*100).toFixed(1)+"%"}</strong></div>
             <div><span>MODEL-ESTIMATED NO</span><strong>{kalshiYesModel === null ? "—" : ((1-kalshiYesModel)*100).toFixed(1)+"%"}</strong></div>
             <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
           </div>
-          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>
+          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. Kalshi estimates are withheld unless at least two independent spot feeds have updated within the last 15 seconds. It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>
           <p className="btc-model-note">{kalshiCalibrationInfo?.calibrated?`Historical calibration active: ${kalshiCalibrationInfo.samples} prior independent events in this probability band and time window.`:`Raw probability model: ${kalshiCalibrationInfo?.samples??0}/30 prior independent events available for calibration.`}</p>
           <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>{kalshiMarket.rules && <p className="btc-model-note"><strong>Contract settlement terms:</strong> {kalshiMarket.rules}</p>}
         </> : <p className="btc-model-note">No currently open KXBTC15M contract was returned. The predictor will reconnect and load the next available market automatically.</p>}
@@ -392,7 +401,7 @@ export default function BitcoinDesk() {
           <div className="btc-model-note">WINDOW: {new Date(quarterStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} – {new Date(quarterEnd).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · NEXT RESET IN {Math.floor(secondsToNext / 60).toString().padStart(2, "0")}:{(secondsToNext % 60).toString().padStart(2, "0")}</div><div className={`btc-direction ${displayedSignal.direction.toLowerCase()}`}><span>BIAS</span><strong>{displayedSignal.direction}</strong><small>{displayedSignal.strength} SIGNAL STRENGTH</small></div>
           <div className="btc-probabilities"><div><span>UP SCORE</span><strong>{displayedSignal.up}%</strong><i><b style={{width:`${displayedSignal.up}%`}} /></i></div><div><span>DOWN SCORE</span><strong>{displayedSignal.down}%</strong><i><b style={{width:`${displayedSignal.down}%`}} /></i></div><div><span>SIDEWAYS SCORE</span><strong>{displayedSignal.sideways}%</strong><i><b style={{width:`${displayedSignal.sideways}%`}} /></i></div></div>
           <p className="btc-model-note">These are directional model scores, not calibrated probabilities. The directional score is locked for this quarter-hour window and refreshed at :00, :15, :30, and :45; it is not a calibrated probability.</p>
-          <div className="btc-confidence-grid"><div><span>MODEL CONFIDENCE INDEX</span><strong>{displayedSignal.confidence}%</strong></div><div><span>EXPECTED 15-MIN MOVE</span><strong>±{displayedSignal.expectedMove.toFixed(3)}%</strong></div><div><span>MARKET REGIME</span><strong>{displayedSignal.regime}</strong></div><div><span>MODEL AGREEMENT</span><strong>{displayedSignal.agreement}%</strong></div></div>{priceEnvelope&&<p className="btc-model-note">Indicative volatility envelope: {money(priceEnvelope.low)} – {money(priceEnvelope.high)}. This is not a calibrated probability or guaranteed trading range.</p>}<p className="btc-model-note">Window starts on the quarter-hour. Next scheduled refresh: {new Date(quarterEnd).toLocaleTimeString()}.</p>
+          <div className="btc-confidence-grid"><div><span>MODEL CONFIDENCE INDEX</span><strong>{displayedSignal.confidence}%</strong></div><div><span>EXPECTED 15-MIN MOVE</span><strong>±{displayedSignal.expectedMove.toFixed(3)}%</strong></div><div><span>MARKET REGIME</span><strong>{displayedSignal.regime}</strong></div><div><span>MODEL AGREEMENT</span><strong>{displayedSignal.agreement}%</strong></div></div>{priceEnvelope&&<p className="btc-model-note">Indicative volatility envelope: {money(priceEnvelope.low)} – {money(priceEnvelope.high)}. This is not a calibrated probability or guaranteed trading range.</p>}<p className="btc-model-note">Window starts on the quarter-hour. Next scheduled refresh: {new Date(quarterEnd).toLocaleTimeString()}.</p></> : <div className="btc-direction sideways"><span>MODEL STATUS</span><strong>NO SIGNAL</strong><small>Waiting for fresh Kraken price feed and at least 25 candles.</small></div>}
         </article>
       </section>
       <section className="btc-panel btc-signals"><div className="btc-panel-head"><div><span className="btc-label">SIGNAL BREAKDOWN</span><h2>What the model is reading</h2></div></div><div className="btc-reasons">{displayedSignal.reasons.map((reason, i) => <div key={i}><span>0{i+1}</span><p>{reason}</p></div>)}</div></section>
