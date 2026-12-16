@@ -17,12 +17,12 @@ export async function GET(request: Request) {
       });
       if (!response.ok) return null;
       const payload = await response.json();
-      const market = payload.market ?? payload;
+      const market = payload.market ?? payload.data?.market ?? payload.data ?? payload;
       return {
         ticker: market.ticker ?? ticker,
         status: market.status ?? null,
-        result: market.result ?? null,
-        closeTime: market.close_time ?? null,
+        result: market.result ?? market.outcome ?? null,
+        closeTime: market.close_time ?? market.expiration_time ?? null,
         settlementValue: market.settlement_value_dollars ?? market.settlement_value ?? null,
       };
     }));
