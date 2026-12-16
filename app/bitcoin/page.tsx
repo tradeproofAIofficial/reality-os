@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[]; confidence: number; expectedMove: number; regime: string; agreement: number };
 type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
-type KalshiMarket = { ticker:string; eventTicker:string; title:string; subtitle:string; status:string; openTime:string; closeTime:string; floorStrike:number|null; strikeType:string; yesBid:number; yesAsk:number; noBid:number; noAsk:number; lastPrice:number; volume:number; volume24h:number; openInterest:number; rules:string };
+type KalshiMarket = { ticker:string; eventTicker:string; title:string; subtitle:string; status:string; openTime:string; closeTime:string; floorStrike:number|null; strikeType:string; yesBid:number; yesAsk:number; noBid:number; noAsk:number; lastPrice:number; volume:number; volume24h:number; openInterest:number; rules:string; result?:string };
 type KalshiRecord = { ticker:string; title:string; capturedAt:number; closeTime:string; entrySpot:number; strike:number|null; modelYes:number; marketYes:number|null; confidence:number; result?:"yes"|"no"|"void"; settledAt?:number };
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
