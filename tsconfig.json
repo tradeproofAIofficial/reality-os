@@ -35,6 +35,7 @@
     "capture.ts",
     "page.tsx",
     "layout.tsx",
-    "apps/mobile"
+    "apps/mobile",
+    "supabase/functions"
   ]
 }
