@@ -33,7 +33,7 @@ export async function GET() {
         status: m.status,
         openTime: m.open_time,
         closeTime: m.close_time ?? m.expected_expiration_time,
-        floorStrike: Number(m.floor_strike ?? m.cap_strike ?? 0) || null,
+        floorStrike: Number(m.floor_strike ?? 0) || null,\n        capStrike: Number(m.cap_strike ?? 0) || null,
         strikeType: m.strike_type,
         yesBid: Number(m.yes_bid_dollars ?? 0),
         yesAsk: Number(m.yes_ask_dollars ?? 0),
