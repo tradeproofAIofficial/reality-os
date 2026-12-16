@@ -28,46 +28,61 @@ function calcRsi(a: number[], period = 14) {
 function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenue = 0, funding = 0): Forecast {
   const closes = candles.map(c => c.close);
   if (closes.length < 25) return { direction: "SIDEWAYS", up: 34, down: 33, sideways: 33, strength: "LOW", reasons: ["Collecting enough one-minute candles."], confidence: 0, expectedMove: 0, regime: "WARMING UP", agreement: 0 };
+
   const fast = ema(closes.slice(-30), 9), slow = ema(closes.slice(-30), 21);
   const momentum = (closes.at(-1)! / closes.at(-6)! - 1) * 100;
   const rsi = calcRsi(closes), recent = candles.slice(-15);
   const drift = (recent.at(-1)!.close / recent[0].close - 1) * 100;
   const green = recent.filter(c => c.close > c.open).length;
-  let score = fast > slow ? 1.1 : -1.1;
-  score += momentum > .025 ? .9 : momentum < -.025 ? -.9 : 0;
-  score += drift > .035 ? .65 : drift < -.035 ? -.65 : 0;
-  score += rsi > 55 && rsi < 72 ? .3 : rsi < 45 && rsi > 28 ? -.3 : rsi >= 78 ? -.4 : rsi <= 22 ? .4 : 0;
-  score += green >= 10 ? .3 : green <= 5 ? -.3 : 0;
-  score += Math.max(-.7, Math.min(.7, book * 1.4));
-  score += Math.max(-.7, Math.min(.7, flow * 1.1));
-  score += Math.max(-.6, Math.min(.6, live * 16));
-  score += Math.max(-.35, Math.min(.35, crossVenue * 8));
-  score += Math.max(-.25, Math.min(.25, -funding * 900));
-  const direction = score > .45 ? "UP" : score < -.45 ? "DOWN" : "SIDEWAYS";
-  const directional = Math.min(78, 38 + Math.abs(score) * 8);
-  const sideways = direction === "SIDEWAYS" ? 40 : Math.max(15, 100 - directional);
-  const remainder = 100 - sideways;
-  let up = direction === "UP" ? remainder : direction === "DOWN" ? Math.max(8, 100 - sideways - remainder) : 30;
-  let down = direction === "DOWN" ? remainder : direction === "UP" ? Math.max(8, 100 - sideways - remainder) : 30;
-  const total = up + down + sideways;
   const volatility = avg(recent.map(c => (c.high - c.low) / c.close * 100));
-  const agreement = [fast >= slow ? 1 : -1, momentum >= 0 ? 1 : -1, book >= 0 ? 1 : -1, flow >= 0 ? 1 : -1].filter(v => v === (score >= 0 ? 1 : -1)).length / 4 * 100;
-  const regime = volatility > .18 ? "HIGH VOLATILITY" : Math.abs(drift) > .12 ? "TRENDING" : "RANGE / LOW VOLATILITY";
-  const confidence = Math.min(85, Math.max(0, 50 + Math.abs(score) * 8 + (agreement - 50) * .18));
-  const expectedMove = Math.max(.025, volatility * Math.sqrt(15) * .55);
+
+  // Independent feature families are normalized before weighted combination.
+  const trend = clamp((fast / slow - 1) * 180 + momentum * 8 + drift * 3, -1, 1);
+  const meanReversion = clamp((50 - rsi) / 35 - (closes.at(-1)! / ema(closes.slice(-30), 20) - 1) * 90, -1, 1);
+  const orderFlow = clamp(book * 0.58 + flow * 0.42, -1, 1);
+  const venue = clamp(crossVenue * 12, -1, 1);
+  const derivatives = clamp(-funding * 1400, -1, 1);
+  const components = [
+    { name: "Trend / momentum", value: trend, weight: 0.38 },
+    { name: "Mean reversion", value: meanReversion, weight: 0.12 },
+    { name: "Order flow", value: orderFlow, weight: 0.28 },
+    { name: "Cross-venue basis", value: venue, weight: 0.14 },
+    { name: "Futures funding", value: derivatives, weight: 0.08 }
+  ];
+  const score = components.reduce((sum, item) => sum + item.value * item.weight, 0);
+  const direction = score > 0.12 ? "UP" : score < -0.12 ? "DOWN" : "SIDEWAYS";
+  const aligned = components.filter(item => Math.abs(item.value) > 0.08 && Math.sign(item.value) === Math.sign(score));
+  const active = components.filter(item => Math.abs(item.value) > 0.08);
+  const agreement = active.length ? aligned.length / active.length * 100 : 50;
+  const sideways = clamp(38 - Math.abs(score) * 18 + (volatility > 0.2 ? 5 : 0), 20, 48);
+  const directionalMass = 100 - sideways;
+  const upShare = clamp(0.5 + Math.tanh(score * 1.35) * 0.39, 0.08, 0.92);
+  const up = Math.round(directionalMass * upShare);
+  const down = Math.round(directionalMass - up * 1);
+  const total = up + down + Math.round(sideways);
+  const regime = volatility > 0.2 ? "HIGH VOLATILITY" : Math.abs(drift) > 0.12 ? "TRENDING" : "RANGE / LOW VOLATILITY";
+  const confidence = Math.round(clamp(48 + Math.abs(score) * 24 + Math.max(-12, (agreement - 50) * 0.18), 45, 82));
+  const expectedMove = Math.max(0.025, volatility * Math.sqrt(15) * 0.55);
+
   return {
-    direction, up: Math.round(up / total * 100), down: Math.round(down / total * 100), sideways: Math.round(sideways / total * 100),
-    strength: Math.abs(score) > 2.2 ? "ELEVATED" : Math.abs(score) > 1.1 ? "MODERATE" : "LOW", confidence: Math.round(confidence), expectedMove, regime, agreement: Math.round(agreement),
+    direction,
+    up: Math.round(up / total * 100),
+    down: Math.round(down / total * 100),
+    sideways: Math.round(sideways / total * 100),
+    strength: Math.abs(score) > 0.62 ? "ELEVATED" : Math.abs(score) > 0.32 ? "MODERATE" : "LOW",
+    confidence,
+    expectedMove,
+    regime,
+    agreement: Math.round(agreement),
     reasons: [
-      `EMA 9 is ${fast >= slow ? "above" : "below"} EMA 21.`,
-      `Five-minute momentum: ${pct(momentum)}.`,
-      `RSI(14): ${rsi.toFixed(0)}.`,
+      `Ensemble trend / momentum score: ${(trend * 100).toFixed(0)} / 100.`,
+      `Mean-reversion score: ${(meanReversion * 100).toFixed(0)} / 100 (RSI ${rsi.toFixed(0)}).`,
+      `Order-flow score: ${(orderFlow * 100).toFixed(0)} / 100 from book and aggressive trades.`,
+      `Cross-venue basis score: ${(venue * 100).toFixed(0)} / 100.`,
+      `Derivatives funding score: ${(derivatives * 100).toFixed(0)} / 100.`,
       `${green} of the last 15 candles closed higher than they opened.`,
-      `Order-book bid/ask imbalance: ${(book * 100).toFixed(1)}%.`,
-      `Aggressive trade-flow imbalance: ${(flow * 100).toFixed(1)}%.`,
-      `Live one-minute price momentum: ${pct(live)}.`,
-      `Cross-venue price premium: ${pct(crossVenue)}.`,
-      `Futures funding rate: ${(funding * 100).toFixed(4)}%.`
+      `15-minute range volatility: ${volatility.toFixed(3)}%.`,
+      `Independent model-family agreement: ${Math.round(agreement)}%.`
     ]
   };
 }
