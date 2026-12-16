@@ -103,8 +103,7 @@ Deno.serve(async (req:Request) => {
     const fundingRate=Number(fundingPayload.data?.[0]?.fundingRate??0);
     const feature=components(candles,bookImbalance,flow,cross,fundingRate);
     const markets=(marketPayload.markets??[]).filter((m:any)=>m.event_ticker&&/^KXBTC15M-/.test(String(m.ticker??""))&&Date.parse(String(m.close_time??m.expected_expiration_time??""))>Date.now());
-    const first=markets[0];
-    const eventMarkets=first?markets.filter((m:any)=>m.event_ticker===first.event_ticker):[];
+    const eventMarkets=markets;
     const {data:history,error:historyError}=await admin.from("kalshi_prediction_snapshots")
       .select("ticker,event_ticker,horizon_label,captured_at,close_time,raw_model_yes,model_yes,result")
       .order("captured_at",{ascending:false}).limit(5000);
