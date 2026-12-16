@@ -217,11 +217,14 @@ export default function BitcoinDesk() {
   const binanceFresh = !!binancePrice && feedClock - binanceTickRef.current <= 15000;
   const freshSpotCount = Number(krakenFresh) + Number(coinbaseFresh) + Number(binanceFresh);
   const signalReady = krakenFresh && candles.length >= 25;
-  const kalshiFeedsReady = krakenFresh && freshSpotCount >= 2;
   const fundingFresh = fundingUpdatedAt !== null && feedClock - fundingUpdatedAt <= 180000;
   const crossVenue = price && (coinbaseFresh || binanceFresh) ? ((((coinbaseFresh ? coinbasePrice! : price) + (binanceFresh ? binancePrice! : price)) / 2) / price - 1) * 100 : 0;
   const kalshiSpotPrices=[krakenFresh?price:null,coinbaseFresh?coinbasePrice:null,binanceFresh?binancePrice:null].filter((v):v is number=>v!==null&&v>0);
-  const kalshiReferencePrice=kalshiFeedsReady?median(kalshiSpotPrices):null;
+  const spotMedian=median(kalshiSpotPrices);
+  const kalshiSpotDispersion=spotMedian&&kalshiSpotPrices.length>=2?((Math.max(...kalshiSpotPrices)-Math.min(...kalshiSpotPrices))/spotMedian)*100:null;
+  const kalshiFeedAgreement=kalshiSpotDispersion!==null&&kalshiSpotDispersion<=0.15;
+  const kalshiFeedsReady = krakenFresh && freshSpotCount >= 2 && kalshiFeedAgreement;
+  const kalshiReferencePrice=kalshiFeedsReady?spotMedian:null;
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -374,7 +377,7 @@ export default function BitcoinDesk() {
         <div><div className="btc-label">BITCOIN / U.S. DOLLAR</div><div className="btc-price">{price === null ? "Loading…" : money(price)}</div><div className={change !== null && change >= 0 ? "btc-positive" : "btc-negative"}>{change === null ? "—" : `${pct(change)} since rolling 24-hour open`}</div></div>
         <div className="btc-price-meta"><span>MARKET STATUS</span><strong><i /> {feedStatus === "LIVE" ? "LIVE · CONNECTED" : feedStatus}</strong><span>LAST PRICE UPDATE</span><strong>{lastTick ? lastTick.toLocaleTimeString() : "Waiting for feed"}</strong><small>Kraken WebSocket v2 · ticker, trades and order book</small></div>
       </section>
-      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">{freshSpotCount}/3 SPOT FEEDS FRESH</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{krakenFresh&&price?money(price):"—"}</strong><small>{krakenFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbaseFresh&&coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbaseFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binanceFresh&&binancePrice?money(binancePrice):"—"}</strong><small>{binanceFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>FUTURES FUNDING</span><strong>{fundingFresh?(fundingRate*100).toFixed(4)+"%":"—"}</strong><small>{fundingFresh?"FRESH":fundingUpdatedAt?"STALE":"NO DATA"}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Funding is excluded from the model after three minutes without a successful refresh. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
+      <section className="btc-panel btc-data-panel"><div className="btc-panel-head"><div><span className="btc-label">CROSS-MARKET INTELLIGENCE</span><h2>Multi-venue & derivatives pulse</h2></div><span className="btc-chip">{freshSpotCount}/3 SPOT FEEDS FRESH</span></div><div className="btc-data-grid"><div><span>KRAKEN BTC/USD</span><strong>{krakenFresh&&price?money(price):"—"}</strong><small>{krakenFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>COINBASE BTC/USD</span><strong>{coinbaseFresh&&coinbasePrice?money(coinbasePrice):"—"}</strong><small>{coinbaseFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>BINANCE BTC/USDT</span><strong>{binanceFresh&&binancePrice?money(binancePrice):"—"}</strong><small>{binanceFresh?"FRESH":"STALE / OFFLINE"}</small></div><div><span>FUTURES FUNDING</span><strong>{fundingFresh?(fundingRate*100).toFixed(4)+"%":"—"}</strong><small>{fundingFresh?"FRESH":fundingUpdatedAt?"STALE":"NO DATA"}</small></div><div><span>CROSS-VENUE BASIS</span><strong>{pct(crossVenue)}</strong><small>Average vs Kraken</small></div></div><p className="btc-model-note">Independent spot feeds and public Binance futures funding. Funding is excluded from the model after three minutes without a successful refresh. Kalshi estimates are also withheld when the fresh spot feeds differ by more than 0.15% from lowest to highest; this avoids presenting a confident-looking read during exchange dislocation. Current feed spread: {kalshiSpotDispersion===null?"—":kalshiSpotDispersion.toFixed(3)+"%"} · {kalshiFeedAgreement?"AGREE":"CHECK / DISAGREE"}. Sources can disconnect or update at different speeds; missing feeds are not treated as confirmed signals.</p></section>
       <section className="btc-panel btc-kalshi-panel">
         <div className="btc-panel-head"><div><span className="btc-label">KALSHI CONTRACT INTELLIGENCE</span><h2>Bitcoin 15-minute outcome predictor</h2></div><span className="btc-chip">{kalshiStatus} · {kalshiMarketsCount} OPEN</span></div>
         {kalshiMarket ? <>
@@ -388,7 +391,7 @@ export default function BitcoinDesk() {
             <div><span>MODEL VS MARKET EDGE</span><strong>{kalshiEdge === null ? "—" : (kalshiEdge>=0?"+":"")+(kalshiEdge*100).toFixed(1)+" pts"}</strong></div>
           </div>
           <div className="btc-kalshi-verdict">
-            <div><span>MODEL-ESTIMATED YES</span><strong>{!kalshiFeedsReady ? "WAITING FOR 2 FRESH SPOT FEEDS" : kalshiYesModel === null ? "WAITING FOR VALID STRIKE" : (kalshiYesModel*100).toFixed(1)+"%"}</strong></div>
+            <div><span>MODEL-ESTIMATED YES</span><strong>{!krakenFresh || freshSpotCount<2 ? "WAITING FOR 2 FRESH SPOT FEEDS" : !kalshiFeedAgreement ? "WITHHELD · FEEDS DIVERGE" : kalshiYesModel === null ? "WAITING FOR VALID STRIKE" : (kalshiYesModel*100).toFixed(1)+"%"}</strong></div>
             <div><span>MODEL-ESTIMATED NO</span><strong>{kalshiYesModel === null ? "—" : ((1-kalshiYesModel)*100).toFixed(1)+"%"}</strong></div>
             <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
           </div>
