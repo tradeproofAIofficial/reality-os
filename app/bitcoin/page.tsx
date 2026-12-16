@@ -71,7 +71,13 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenu
   };
 }
 function estimateKalshiYesProbability(market:KalshiMarket,spot:number,candles:Candle[],signal:Forecast,secondsLeft:number):number|null {
-  if(!Number.isFinite(spot)||spot<=0||secondsLeft<=0||!market.floorStrike||market.floorStrike<=0)return null;
+  if(!Number.isFinite(spot)||spot<=0||secondsLeft<=0)return null;
+  const kind=(market.strikeType||"").toLowerCase();
+  const lower=market.floorStrike, upper=market.capStrike;
+  if(kind.includes("between")&&(!lower||!upper||upper<=lower))return null;
+  if(kind.includes("greater")&&(!lower||lower<=0))return null;
+  if(kind.includes("less")&&(!(upper??lower)||(upper??lower)!<=0))return null;
+  if(!kind||(!kind.includes("greater")&&!kind.includes("less")&&!kind.includes("between")))return null;
   const closes=candles.slice(-31).map(c=>c.close).filter(v=>Number.isFinite(v)&&v>0);
   if(closes.length<13)return null;
   const returns=closes.slice(1).map((v,i)=>Math.log(v/closes[i]));
@@ -85,14 +91,10 @@ function estimateKalshiYesProbability(market:KalshiMarket,spot:number,candles:Ca
   const drift=mean*0.25+trendDrift+(signal.direction==="UP"?sigma*0.025:signal.direction==="DOWN"?-sigma*0.025:0);
   const futureSigma=sigma*Math.sqrt(minutes);
   const cdfAt=(strike:number)=>normalCdf((Math.log(spot/strike)+drift*minutes)/futureSigma);
-  const kind=(market.strikeType||"").toLowerCase();
-  if(kind.includes("between")&&market.capStrike&&market.capStrike>market.floorStrike){
-    return clamp(cdfAt(market.floorStrike)-cdfAt(market.capStrike),0,1);
-  }
-  const above=cdfAt(market.floorStrike);
-  if(kind.includes("less"))return clamp(1-above,0,1);
-  if(kind.includes("greater")||kind.includes("custom")||!kind)return clamp(above,0,1);
-  return null;
+  if(kind.includes("between"))return clamp(cdfAt(lower!)-cdfAt(upper!),0,1);
+  const threshold=kind.includes("less")?(upper??lower!):lower!;
+  const above=cdfAt(threshold);
+  return kind.includes("less")?clamp(1-above,0,1):clamp(above,0,1);
 }
 
 function runBacktest(data: Candle[]): TestResult {
