@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET() {
-  const url = new URL("https://external-api.kalshi.com/trade-api/v2/markets");
+  const url = new URL("https://api.elections.kalshi.com/trade-api/v2/markets");
   url.searchParams.set("series_ticker", "KXBTC15M");
   url.searchParams.set("status", "open");
   url.searchParams.set("limit", "100");
