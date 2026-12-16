@@ -76,7 +76,7 @@ function estimateKalshiYesProbability(market:KalshiMarket,spot:number,candles:Ca
   const lower=market.floorStrike, upper=market.capStrike;
   if(kind.includes("between")&&(!lower||!upper||upper<=lower))return null;
   if(kind.includes("greater")&&(!lower||lower<=0))return null;
-  if(kind.includes("less")&&(!(upper??lower)||(upper??lower)!<=0))return null;
+  const lessThreshold=upper??lower;\n  if(kind.includes("less")&&(!lessThreshold||lessThreshold<=0))return null;
   if(!kind||(!kind.includes("greater")&&!kind.includes("less")&&!kind.includes("between")))return null;
   const closes=candles.slice(-31).map(c=>c.close).filter(v=>Number.isFinite(v)&&v>0);
   if(closes.length<13)return null;
