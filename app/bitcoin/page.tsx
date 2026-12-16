@@ -277,7 +277,7 @@ export default function BitcoinDesk() {
             <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
           </div>
           <p className="btc-model-note">This experimental contract-specific estimate uses the listed strike, remaining time, current spot proxy and short-term realized volatility. It is not yet calibrated against historical Kalshi settlement outcomes.</p>
-          <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>
+          <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>{kalshiMarket.rules && <p className="btc-model-note"><strong>Contract settlement terms:</strong> {kalshiMarket.rules}</p>}
         </> : <p className="btc-model-note">No currently open KXBTC15M contract was returned. The predictor will reconnect and load the next available market automatically.</p>}
       </section>
       <section className="btc-grid">
