@@ -5,9 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Forecast = { direction: "UP" | "DOWN" | "SIDEWAYS"; up: number; down: number; sideways: number; strength: "LOW" | "MODERATE" | "ELEVATED"; reasons: string[]; confidence: number; expectedMove: number; regime: string; agreement: number };
 type TestResult = { tested: number; correct: number; accuracy: number; up: number; down: number; neutral: number; flatActual: number; coverage: number; horizon: number; first: number; last: number };
+type KalshiMarket = { ticker:string; eventTicker:string; title:string; subtitle:string; status:string; openTime:string; closeTime:string; floorStrike:number|null; strikeType:string; yesBid:number; yesAsk:number; noBid:number; noAsk:number; lastPrice:number; volume:number; volume24h:number; openInterest:number; rules:string };
 
 const money = (n: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+const clamp = (n:number,lo:number,hi:number) => Math.max(lo,Math.min(hi,n));
+function normalCdf(x:number){const t=1/(1+0.2316419*Math.abs(x));const d=0.3989422804*Math.exp(-x*x/2);const p=1-d*t*(0.319381530+t*(-0.356563782+t*(1.781477978+t*(-1.821255978+t*1.330274429))));return x>=0?p:1-p;}
 const avg = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 function ema(a: number[], period: number) {
   if (!a.length) return 0;
@@ -103,6 +106,9 @@ export default function BitcoinDesk() {
   const [binancePrice, setBinancePrice] = useState<number | null>(null);
   const [fundingRate, setFundingRate] = useState(0);
   const [derivativesStatus, setDerivativesStatus] = useState("CONNECTING");
+  const [kalshiMarket, setKalshiMarket] = useState<KalshiMarket|null>(null);
+  const [kalshiStatus, setKalshiStatus] = useState("CONNECTING");
+  const [kalshiUpdated, setKalshiUpdated] = useState<Date|null>(null);
   const [forecastLog, setForecastLog] = useState<{start:number;entry:number;direction:string;confidence:number;exit?:number;correct?:boolean}[]>([]);
   const priceRef = useRef<number | null>(null);
   const [liveSamples, setLiveSamples] = useState<{ time: number; price: number }[]>([]);
@@ -223,11 +229,16 @@ export default function BitcoinDesk() {
     if (!quarterSignal && candles.length) setQuarterSignal(makeForecast(candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate));
   }, [quarterSignal, candles, bookImbalance, tradeImbalance, liveMomentum, crossVenue, fundingRate]);
   const displayedSignal = quarterSignal ?? signal;
+  useEffect(()=>{let stopped=false;const load=async()=>{try{const r=await fetch("/api/kalshi/bitcoin",{cache:"no-store"});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"Kalshi feed unavailable");const m=(d.markets??[])[0] as KalshiMarket|undefined;if(!stopped){setKalshiMarket(m??null);setKalshiStatus(m?"LIVE":"NO OPEN MARKET");setKalshiUpdated(new Date());}}catch{if(!stopped)setKalshiStatus("FEED UNAVAILABLE");}};load();const timer=window.setInterval(load,5000);return()=>{stopped=true;window.clearInterval(timer);};},[]);
   const quarterEnd = quarterStart + 900000;
   const test = useMemo(() => runBacktest(history), [history]);
   const settledForecasts=forecastLog.filter(x=>x.exit!==undefined);
   const journalAccuracy=settledForecasts.length?settledForecasts.filter(x=>x.correct).length/settledForecasts.length*100:null;
   const priceEnvelope = price !== null ? {low:price*(1-displayedSignal.expectedMove/100),high:price*(1+displayedSignal.expectedMove/100)} : null;
+  const kalshiSecondsLeft=kalshiMarket?Math.max(0,(Date.parse(kalshiMarket.closeTime)-Date.now())/1000):0;
+  const kalshiYesModel=useMemo(()=>{if(!kalshiMarket||!price||!kalshiMarket.floorStrike||kalshiSecondsLeft<=0)return null;const remainingMinutes=Math.max(1/60,kalshiSecondsLeft/60);const remainingMove=Math.max(.008,displayedSignal.expectedMove*Math.sqrt(remainingMinutes/15));const z=((price/kalshiMarket.floorStrike)-1)*100/remainingMove;const priceProbability=normalCdf(z);return clamp(priceProbability*.85+(displayedSignal.up/100)*.15,.005,.995);},[kalshiMarket,price,kalshiSecondsLeft,displayedSignal]);
+  const kalshiMarketYes=kalshiMarket?(kalshiMarket.yesBid>0&&kalshiMarket.yesAsk>0?(kalshiMarket.yesBid+kalshiMarket.yesAsk)/2:kalshiMarket.lastPrice||null):null;
+  const kalshiEdge=kalshiYesModel!==null&&kalshiMarketYes!==null?kalshiYesModel-kalshiMarketYes:null;
   const change = price !== null && open24 ? (price / open24 - 1) * 100 : null;
   const chart = useMemo(() => {
     if (!candles.length) return "";
