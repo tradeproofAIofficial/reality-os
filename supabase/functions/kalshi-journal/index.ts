@@ -51,9 +51,15 @@ Deno.serve(async (req: Request) => {
   if (configError || !config?.secret || !safeEqual(supplied, config.secret)) return json({ ok: false, error: "Unauthorized" }, 401);
 
   if (req.method === "GET") {
-    const { data, error } = await admin.from("kalshi_prediction_snapshots").select("*").order("captured_at", { ascending: false }).limit(1000);
-    if (error) return json({ ok: false, error: "Unable to load prediction history" }, 500);
-    return json({ ok: true, rows: data ?? [] });
+    const rows: any[] = [];
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const { data, error } = await admin.from("kalshi_prediction_snapshots")
+        .select("*").order("captured_at", { ascending: false }).range(offset, offset + 999);
+      if (error) return json({ ok: false, error: "Unable to load prediction history" }, 500);
+      rows.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    return json({ ok: true, rows });
   }
 
   let body: any;
