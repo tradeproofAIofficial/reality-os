@@ -79,6 +79,7 @@ function makeForecast(candles: Candle[], book = 0, flow = 0, live = 0, crossVenu
     expectedMove,
     regime,
     agreement: Math.round(agreement),
+    components: { trend, meanReversion, orderFlow, crossVenue: venue, funding: derivatives },
     reasons: [
       `Ensemble trend / momentum score: ${(trend * 100).toFixed(0)} / 100.`,
       `Mean-reversion score: ${(meanReversion * 100).toFixed(0)} / 100 (RSI ${rsi.toFixed(0)}).`,
