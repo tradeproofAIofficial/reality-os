@@ -160,7 +160,8 @@ export default function BitcoinDesk() {
   const [kalshiMarketsCount,setKalshiMarketsCount]=useState(0);
   const [kalshiStatus, setKalshiStatus] = useState("CONNECTING");
   const [kalshiUpdated, setKalshiUpdated] = useState<Date|null>(null);
-  const [kalshiJournal,setKalshiJournal]=useState<KalshiRecord[]>([]);\n  const kalshiJournalRef=useRef<KalshiRecord[]>([]);
+  const [kalshiJournal,setKalshiJournal]=useState<KalshiRecord[]>([]);
+  const kalshiJournalRef=useRef<KalshiRecord[]>([]);
   const [journalSyncStatus,setJournalSyncStatus]=useState("CONNECTING");
   const syncedSnapshotKeys=useRef<Set<string>>(new Set());
   const syncedResultTickers=useRef<Set<string>>(new Set());
@@ -303,7 +304,8 @@ export default function BitcoinDesk() {
   const journalAccuracy=settledForecasts.length?settledForecasts.filter(x=>x.correct).length/settledForecasts.length*100:null;
   const priceEnvelope = price !== null ? {low:price*(1-displayedSignal.expectedMove/100),high:price*(1+displayedSignal.expectedMove/100)} : null;
   const kalshiSecondsLeft=kalshiMarket?Math.max(0,(Date.parse(kalshiMarket.closeTime)-Date.now())/1000):0;
-  const kalshiCalibrationInfo=useMemo(()=>{if(!kalshiMarket||!kalshiReferencePrice)return null;const raw=estimateKalshiYesProbability(kalshiMarket,kalshiReferencePrice,candles,displayedSignal,kalshiSecondsLeft);return raw===null?null:calibrateKalshiProbability(raw,getKalshiHorizonLabel(kalshiSecondsLeft),kalshiMarket.eventTicker,kalshiMarket.ticker,kalshiJournal);},[kalshiMarket,kalshiReferencePrice,candles,displayedSignal,kalshiSecondsLeft,kalshiJournal]);\n  const kalshiYesModel=kalshiCalibrationInfo?.probability??null;
+  const kalshiCalibrationInfo=useMemo(()=>{if(!kalshiMarket||!kalshiReferencePrice)return null;const raw=estimateKalshiYesProbability(kalshiMarket,kalshiReferencePrice,candles,displayedSignal,kalshiSecondsLeft);return raw===null?null:calibrateKalshiProbability(raw,getKalshiHorizonLabel(kalshiSecondsLeft),kalshiMarket.eventTicker,kalshiMarket.ticker,kalshiJournal);},[kalshiMarket,kalshiReferencePrice,candles,displayedSignal,kalshiSecondsLeft,kalshiJournal]);
+  const kalshiYesModel=kalshiCalibrationInfo?.probability??null;
   const kalshiMarketYes=kalshiMarket?(kalshiMarket.yesBid>0&&kalshiMarket.yesAsk>0?(kalshiMarket.yesBid+kalshiMarket.yesAsk)/2:kalshiMarket.lastPrice||null):null;
   const kalshiEdge=kalshiYesModel!==null&&kalshiMarketYes!==null?kalshiYesModel-kalshiMarketYes:null;
   const settledKalshi=kalshiJournal.filter(x=>x.result==="yes"||x.result==="no");
@@ -346,7 +348,8 @@ export default function BitcoinDesk() {
             <div><span>MODEL-ESTIMATED NO</span><strong>{kalshiYesModel === null ? "—" : ((1-kalshiYesModel)*100).toFixed(1)+"%"}</strong></div>
             <div><span>CONTRACT LEAN</span><strong>{kalshiYesModel === null ? "NO READ" : kalshiYesModel>=.5 ? "YES" : "NO"}</strong></div>
           </div>
-          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>\n          <p className="btc-model-note">{kalshiCalibrationInfo?.calibrated?`Historical calibration active: ${kalshiCalibrationInfo.samples} prior independent events in this probability band and time window.`:`Raw probability model: ${kalshiCalibrationInfo?.samples??0}/30 prior independent events available for calibration.`}</p>
+          <p className="btc-model-note">The model estimates the probability of the contract condition at expiry from recent one-minute log-return volatility, remaining time, strike type and a conservatively shrunk short-term drift. It does not blend in Kalshi prices; those remain a separate benchmark. Unsupported strike structures are shown as no read.</p>
+          <p className="btc-model-note">{kalshiCalibrationInfo?.calibrated?`Historical calibration active: ${kalshiCalibrationInfo.samples} prior independent events in this probability band and time window.`:`Raw probability model: ${kalshiCalibrationInfo?.samples??0}/30 prior independent events available for calibration.`}</p>
           <p className="btc-model-note">Market feed refreshed {kalshiUpdated ? kalshiUpdated.toLocaleTimeString() : "—"}. Confirm the contract rules: most Kalshi crypto markets settle using CF Benchmarks index averages, which can differ from exchange spot prices.</p>{kalshiMarket.rules && <p className="btc-model-note"><strong>Contract settlement terms:</strong> {kalshiMarket.rules}</p>}
         </> : <p className="btc-model-note">No currently open KXBTC15M contract was returned. The predictor will reconnect and load the next available market automatically.</p>}
       </section>
