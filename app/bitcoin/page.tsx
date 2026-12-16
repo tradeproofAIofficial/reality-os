@@ -141,7 +141,9 @@ export default function BitcoinDesk() {
   const [kalshiStatus, setKalshiStatus] = useState("CONNECTING");
   const [kalshiUpdated, setKalshiUpdated] = useState<Date|null>(null);
   const [kalshiJournal,setKalshiJournal]=useState<KalshiRecord[]>([]);
-  const [journalSyncStatus,setJournalSyncStatus]=useState("CONNECTING");\n  const syncedSnapshotKeys=useRef<Set<string>>(new Set());\n  const syncedResultTickers=useRef<Set<string>>(new Set());
+  const [journalSyncStatus,setJournalSyncStatus]=useState("CONNECTING");
+  const syncedSnapshotKeys=useRef<Set<string>>(new Set());
+  const syncedResultTickers=useRef<Set<string>>(new Set());
   const kalshiSeen=useRef<Set<string>>(new Set());
   const [forecastLog, setForecastLog] = useState<{start:number;entry:number;direction:string;confidence:number;exit?:number;correct?:boolean}[]>([]);
   const priceRef = useRef<number | null>(null);
